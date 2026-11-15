@@ -3,6 +3,7 @@ package com.suixuan.app.ui
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -32,8 +33,11 @@ class WheelFlowTest {
             app.container.repository.saveDraft(draft.revision,
                 labels.mapIndexed { i, label -> ChoiceItem("ui-fixture-$i", label) })
         }
+        compose.onNodeWithTag("navWHEEL").performClick()
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithTag("spinButton").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithContentDescription("转盘，共 4 个选项").fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithTag("spinButton").fetchSemanticsNodes().firstOrNull()
+                    ?.config?.contains(SemanticsProperties.Disabled) == false
         }
         compose.onNodeWithTag("spinButton").performClick()
         compose.waitUntil(10_000) {

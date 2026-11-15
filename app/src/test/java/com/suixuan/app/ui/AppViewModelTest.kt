@@ -6,7 +6,10 @@ import com.suixuan.app.data.DecisionRepository
 import com.suixuan.app.data.DraftConflictException
 import com.suixuan.app.data.DraftState
 import com.suixuan.app.data.StoredDraw
+import com.suixuan.app.data.ToolConfiguration
+import com.suixuan.app.data.ToolConfigurationConflictException
 import com.suixuan.app.domain.ChoiceItem
+import com.suixuan.app.domain.DefaultAnswers
 import com.suixuan.app.domain.DrawEngine
 import com.suixuan.app.domain.DrawRequest
 import com.suixuan.app.domain.DrawResult
@@ -18,6 +21,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -225,16 +230,383 @@ class AppViewModelTest {
         assertEquals(added, viewModel.state.value.history.first())
     }
 
+    @Test
+    fun eachToolCommitsItsOwnRequestAndStructuredResultToSharedHistory() = runTest(dispatcher) {
+        val random = CountingRandomSource()
+        val repository = FakeRepository()
+        val viewModel = createViewModel(repository, random)
+        advanceUntilIdle()
+
+        viewModel.spin()
+        advanceUntilIdle()
+        viewModel.navigate(Destination.COIN)
+        viewModel.flipCoin()
+        advanceUntilIdle()
+        viewModel.navigate(Destination.DICE)
+        viewModel.rollDice()
+        advanceUntilIdle()
+        viewModel.navigate(Destination.MAGIC)
+        viewModel.askMagicBall()
+        advanceUntilIdle()
+        viewModel.navigate(Destination.LETTER)
+        viewModel.drawLetter()
+        advanceUntilIdle()
+
+        assertEquals(listOf(ToolType.WHEEL, ToolType.COIN, ToolType.DICE, ToolType.MAGIC_BALL, ToolType.LETTER),
+            repository.attemptedResults.map { it.request.tool })
+        assertEquals(listOf(0), repository.attemptedResults.single { it.request.tool == ToolType.COIN }.values)
+        assertEquals(listOf(1), repository.attemptedResults.single { it.request.tool == ToolType.DICE }.values)
+        val magic = repository.attemptedResults.single { it.request.tool == ToolType.MAGIC_BALL }
+        assertEquals(DefaultAnswers.items, magic.request.items)
+        assertEquals(DefaultAnswers.items.first().label, magic.displayText)
+        assertEquals("A", repository.attemptedResults.single { it.request.tool == ToolType.LETTER }.displayText)
+        assertEquals(repository.attemptedResults.asReversed(), repository.history.value.map { it.result })
+        assertEquals(ToolType.LETTER, viewModel.state.value.result?.request?.tool)
+        assertEquals(5, random.calls)
+    }
+
+    @Test
+    fun persistedDiceCountIsUsedAfterCoordinatorRecreation() = runTest(dispatcher) {
+        val repository = FakeRepository()
+        val first = createViewModel(repository, CountingRandomSource())
+        advanceUntilIdle()
+        first.navigate(Destination.DICE)
+        first.changeDiceCount(3)
+        assertTrue(first.state.value.savingConfig)
+        advanceUntilIdle()
+        assertEquals(3, first.state.value.toolConfig.diceCount)
+        assertEquals(1L, first.state.value.toolConfig.revision)
+
+        val random = CountingRandomSource()
+        val recreated = createViewModel(repository, random, initialDestination = Destination.DICE)
+        advanceUntilIdle()
+        recreated.rollDice()
+        advanceUntilIdle()
+
+        val result = requireNotNull(recreated.state.value.result)
+        assertEquals(3, result.request.diceCount)
+        assertEquals(listOf(1, 1, 1), result.values)
+        assertEquals(3, random.calls)
+        assertEquals(1, repository.configurationSaveCalls)
+    }
+
+    @Test
+    fun emptyCustomAnswerModeNeverFallsBackAndSingleAnswerNeedsNoRandomCall() = runTest(dispatcher) {
+        val random = CountingRandomSource()
+        val repository = FakeRepository()
+        val viewModel = createViewModel(repository, random)
+        advanceUntilIdle()
+        viewModel.navigate(Destination.MAGIC)
+        viewModel.changeAnswerMode(true)
+        advanceUntilIdle()
+
+        viewModel.askMagicBall()
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.toolConfig.useCustomAnswers)
+        assertTrue(viewModel.state.value.toolConfig.customAnswers.isEmpty())
+        assertTrue(repository.history.value.isEmpty())
+        assertTrue(repository.attemptedResults.isEmpty())
+        assertEquals(0, random.calls)
+        assertFalse(viewModel.state.value.busy)
+        assertFalse(viewModel.state.value.pendingSave)
+        assertTrue(viewModel.state.value.error != null)
+
+        assertTrue(viewModel.addAnswer("  散步  "))
+        advanceUntilIdle()
+        viewModel.askMagicBall()
+        advanceUntilIdle()
+
+        val result = requireNotNull(viewModel.state.value.result)
+        assertEquals("散步", result.displayText)
+        assertEquals(listOf("散步"), result.request.items.map { it.label })
+        assertEquals(0, random.calls)
+        assertEquals(1, repository.history.value.size)
+    }
+
+    @Test
+    fun editingAndRemovingAnswersDoNotChangePreviouslyCommittedAnswerSnapshot() = runTest(dispatcher) {
+        val repository = FakeRepository()
+        val viewModel = createViewModel(repository, CountingRandomSource())
+        advanceUntilIdle()
+        viewModel.navigate(Destination.MAGIC)
+        assertTrue(viewModel.addAnswer("散步"))
+        advanceUntilIdle()
+        assertTrue(viewModel.addAnswer("听音乐"))
+        advanceUntilIdle()
+        viewModel.changeAnswerMode(true)
+        advanceUntilIdle()
+        viewModel.askMagicBall()
+        advanceUntilIdle()
+        val original = repository.history.value.single()
+        val firstId = original.result.request.items.first().id
+        val secondId = original.result.request.items.last().id
+
+        assertTrue(viewModel.editAnswer(firstId, "阅读"))
+        advanceUntilIdle()
+        viewModel.removeAnswer(secondId)
+        advanceUntilIdle()
+
+        assertEquals(listOf("阅读"), viewModel.state.value.toolConfig.customAnswers.map { it.label })
+        assertEquals(original, repository.history.value.single())
+        assertEquals(listOf("散步", "听音乐"), original.result.request.items.map { it.label })
+        assertEquals("散步", original.result.displayText)
+        assertNull(viewModel.state.value.result)
+    }
+
+    @Test
+    fun pendingCoinSaveLocksOtherToolsAndRetryRestoresOnlyCoinResult() = runTest(dispatcher) {
+        val random = CountingRandomSource()
+        val repository = FakeRepository().apply { failBeforeCommitOnce = true }
+        val viewModel = createViewModel(repository, random)
+        advanceUntilIdle()
+        viewModel.navigate(Destination.COIN)
+        viewModel.flipCoin()
+        advanceUntilIdle()
+        val original = repository.attemptedResults.single()
+        assertEquals(ToolType.COIN, viewModel.state.value.pendingTool)
+
+        viewModel.navigate(Destination.DICE)
+        viewModel.rollDice()
+        viewModel.changeDiceCount(3)
+        assertEquals(1, random.calls)
+        assertEquals(1, viewModel.state.value.toolConfig.diceCount)
+        assertTrue(viewModel.state.value.pendingSave)
+        assertNull(viewModel.state.value.result)
+
+        viewModel.retrySave()
+        advanceUntilIdle()
+        assertFalse(viewModel.state.value.pendingSave)
+        assertNull(viewModel.state.value.pendingTool)
+        assertNull(viewModel.state.value.result)
+        assertEquals(listOf(original, original), repository.attemptedResults)
+        assertEquals(1, random.calls)
+        viewModel.navigate(Destination.COIN)
+        assertEquals(original, viewModel.state.value.result)
+    }
+
+    @Test
+    fun navigationWhileCoinIsSavingCannotRevealCoinOnDiceOrLetterPage() = runTest(dispatcher) {
+        val random = CountingRandomSource()
+        val repository = FakeRepository().apply { commitGate = CompletableDeferred() }
+        val viewModel = createViewModel(repository, random)
+        advanceUntilIdle()
+        viewModel.navigate(Destination.COIN)
+        viewModel.flipCoin()
+        runCurrent()
+        assertTrue(viewModel.state.value.busy)
+
+        viewModel.navigate(Destination.DICE)
+        viewModel.rollDice()
+        assertNull(viewModel.state.value.result)
+        viewModel.navigate(Destination.LETTER)
+        viewModel.drawLetter()
+        assertNull(viewModel.state.value.result)
+        assertEquals(1, random.calls)
+
+        requireNotNull(repository.commitGate).complete(Unit)
+        advanceUntilIdle()
+        assertEquals(Destination.LETTER, viewModel.state.value.destination)
+        assertNull(viewModel.state.value.result)
+        assertFalse(viewModel.state.value.busy)
+        assertEquals(ToolType.COIN, repository.history.value.single().result.request.tool)
+        viewModel.navigate(Destination.COIN)
+        assertEquals(repository.history.value.single().result, viewModel.state.value.result)
+    }
+
+    @Test
+    fun letterModePreservesWheelDraftAndReturnsToItsOwnPreviousResult() = runTest(dispatcher) {
+        val repository = FakeRepository()
+        val routes = mutableListOf<Destination>()
+        val viewModel = createViewModel(repository, CountingRandomSource(), saveDestination = { routes += it })
+        advanceUntilIdle()
+        viewModel.spin()
+        advanceUntilIdle()
+        val wheelResult = requireNotNull(viewModel.state.value.result)
+        val draftBefore = viewModel.state.value.draft
+
+        viewModel.navigate(Destination.LETTER)
+        assertNull(viewModel.state.value.result)
+        viewModel.drawLetter()
+        advanceUntilIdle()
+        assertEquals(ToolType.LETTER, viewModel.state.value.result?.request?.tool)
+        assertEquals(draftBefore, viewModel.state.value.draft)
+        viewModel.navigate(Destination.WHEEL)
+
+        assertEquals(wheelResult, viewModel.state.value.result)
+        assertEquals(draftBefore, viewModel.state.value.draft)
+        assertEquals(listOf(Destination.LETTER, Destination.WHEEL), routes)
+    }
+
+    @Test
+    fun restorationSelectsResultForCurrentToolInsteadOfNewestGlobalActiveResult() = runTest(dispatcher) {
+        val random = CountingRandomSource()
+        val repository = FakeRepository()
+        val generator = DrawEngine(RandomSource { 0 })
+        val wheelResult = wheel("saved-wheel")
+        val coinResult = generator.generate(DrawRequest("saved-coin", ToolType.COIN, createdAtMillis = 101))
+        val letterResult = generator.generate(DrawRequest("saved-letter", ToolType.LETTER, createdAtMillis = 102))
+        repository.seed(wheelResult)
+        repository.seed(coinResult)
+        repository.seed(letterResult)
+
+        val viewModel = createViewModel(repository, random,
+            savedState = SavedStateHandle(mapOf("activeDrawId" to "saved-letter")),
+            initialDestination = Destination.COIN)
+        advanceUntilIdle()
+
+        assertEquals(coinResult, viewModel.state.value.result)
+        viewModel.navigate(Destination.WHEEL)
+        assertEquals(wheelResult, viewModel.state.value.result)
+        viewModel.navigate(Destination.LETTER)
+        assertEquals(letterResult, viewModel.state.value.result)
+        assertEquals(0, random.calls)
+        assertTrue(repository.attemptedResults.isEmpty())
+    }
+
+    @Test
+    fun failedConfigurationSaveKeepsCommittedDiceCountUntilSuccessfulRetry() = runTest(dispatcher) {
+        val random = CountingRandomSource()
+        val repository = FakeRepository().apply { failConfigurationSaveOnce = true }
+        val viewModel = createViewModel(repository, random, initialDestination = Destination.DICE)
+        advanceUntilIdle()
+
+        viewModel.changeDiceCount(3)
+        assertTrue(viewModel.state.value.savingConfig)
+        advanceUntilIdle()
+        assertFalse(viewModel.state.value.savingConfig)
+        assertEquals(1, viewModel.state.value.toolConfig.diceCount)
+        assertEquals(0L, viewModel.state.value.toolConfig.revision)
+        assertTrue(viewModel.state.value.error != null)
+
+        viewModel.rollDice()
+        advanceUntilIdle()
+        assertEquals(1, viewModel.state.value.result?.request?.diceCount)
+        assertEquals(listOf(1), viewModel.state.value.result?.values)
+        viewModel.changeDiceCount(3)
+        advanceUntilIdle()
+        assertEquals(3, viewModel.state.value.toolConfig.diceCount)
+        assertEquals(1L, viewModel.state.value.toolConfig.revision)
+        assertEquals(2, repository.configurationSaveCalls)
+    }
+
+    @Test
+    fun lateFirstHistoryEmissionCannotRestoreResultsHiddenBySuccessfulInputEdits() = runTest(dispatcher) {
+        val generator = DrawEngine(RandomSource { 0 })
+        val repository = FakeRepository().apply {
+            seed(wheel("old-wheel"))
+            seed(generator.generate(DrawRequest("old-dice", ToolType.DICE, createdAtMillis = 101)))
+            seed(generator.generate(DrawRequest("old-coin", ToolType.COIN, createdAtMillis = 102)))
+            initialHistoryGate = CompletableDeferred()
+        }
+        val viewModel = createViewModel(repository, CountingRandomSource())
+        advanceUntilIdle()
+        assertFalse(viewModel.state.value.loading)
+        assertTrue(viewModel.addCandidate("盖饭"))
+        advanceUntilIdle()
+        viewModel.changeDiceCount(3)
+        advanceUntilIdle()
+
+        requireNotNull(repository.initialHistoryGate).complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(3, viewModel.state.value.history.size)
+        assertNull(viewModel.state.value.result)
+        viewModel.navigate(Destination.DICE)
+        assertNull(viewModel.state.value.result)
+        viewModel.navigate(Destination.COIN)
+        assertEquals("old-coin", viewModel.state.value.result?.request?.id)
+        viewModel.navigate(Destination.WHEEL)
+        assertNull(viewModel.state.value.result)
+    }
+
+    @Test
+    fun staleDraftSaveResponseCannotOverwriteNewerObservedDraftRevision() = runTest(dispatcher) {
+        val newest = DraftState(3, listOf(ChoiceItem("external", "稍后保存的新候选")))
+        val repository = FakeRepository().apply {
+            nextDraftEmissionBeforeReturn = newest
+            draftSaveReturnGate = CompletableDeferred()
+        }
+        val viewModel = createViewModel(repository, CountingRandomSource())
+        advanceUntilIdle()
+
+        assertTrue(viewModel.addCandidate("盖饭"))
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.savingDraft)
+        assertEquals(newest, viewModel.state.value.draft)
+
+        requireNotNull(repository.draftSaveReturnGate).complete(Unit)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.state.value.savingDraft)
+        assertEquals(newest, viewModel.state.value.draft)
+    }
+
+    @Test
+    fun staleConfigurationSaveResponseCannotOverwriteNewerObservedConfigurationRevision() = runTest(dispatcher) {
+        val newest = ToolConfiguration(revision = 2, diceCount = 3)
+        val repository = FakeRepository().apply {
+            nextConfigurationEmissionBeforeReturn = newest
+            configurationSaveReturnGate = CompletableDeferred()
+        }
+        val viewModel = createViewModel(repository, CountingRandomSource(), initialDestination = Destination.DICE)
+        advanceUntilIdle()
+
+        viewModel.changeDiceCount(2)
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.savingConfig)
+        assertEquals(newest, viewModel.state.value.toolConfig)
+
+        requireNotNull(repository.configurationSaveReturnGate).complete(Unit)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.state.value.savingConfig)
+        assertEquals(newest, viewModel.state.value.toolConfig)
+    }
+
+    @Test
+    fun clearWhileInitialRestoreIsSuspendedImmediatelyRemovesFallbackHistoryAcrossTools() = runTest(dispatcher) {
+        val repository = FakeRepository().apply {
+            seed(wheel("previous-draw"))
+            seed(DrawEngine(RandomSource { 0 }).generate(DrawRequest("previous-coin", ToolType.COIN, createdAtMillis = 101)))
+            gatedFindId = "previous-draw"
+            findGate = CompletableDeferred()
+        }
+        val viewModel = createViewModel(repository, CountingRandomSource(),
+            savedState = SavedStateHandle(mapOf("activeDrawId" to "previous-draw")))
+        runCurrent()
+        assertEquals(2, viewModel.state.value.history.size)
+        assertFalse(viewModel.state.value.loading)
+
+        viewModel.clearHistory()
+        advanceUntilIdle()
+        // The initial history collector is still waiting for find; it has not consumed
+        // the repository's empty emission. Clear must update the UI immediately.
+        assertTrue(viewModel.state.value.history.isEmpty())
+        viewModel.navigate(Destination.COIN)
+        assertNull(viewModel.state.value.result)
+        assertTrue(repository.history.value.isEmpty())
+
+        requireNotNull(repository.findGate).complete(Unit)
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.history.isEmpty())
+        assertNull(viewModel.state.value.result)
+        assertEquals(1, repository.clearCalls)
+    }
+
     private fun createViewModel(
         repository: DecisionRepository,
         random: RandomSource,
         reduceMotion: Boolean = true,
         savedState: SavedStateHandle = SavedStateHandle(),
+        initialDestination: Destination = Destination.WHEEL,
+        saveDestination: (Destination) -> Unit = {},
     ): AppViewModel = AppViewModel(
         repository = repository,
         engine = DrawEngine(random),
         savedState = savedState,
         initialReduceMotion = reduceMotion,
+        initialDestination = initialDestination,
+        saveDestinationPreference = saveDestination,
     ).also { store.put("test-view-model", it) }
 
     private fun wheel(id: String, selectedIndex: Int = 0): DrawResult {
@@ -264,10 +636,18 @@ class AppViewModelTest {
             items = listOf(ChoiceItem("food", "食堂"), ChoiceItem("noodles", "面馆")),
         ))
         val history = MutableStateFlow<List<StoredDraw>>(emptyList())
+        val configuration = MutableStateFlow(ToolConfiguration())
         val attemptedResults = mutableListOf<DrawResult>()
         var commitGate: CompletableDeferred<Unit>? = null
+        var initialHistoryGate: CompletableDeferred<Unit>? = null
+        var nextDraftEmissionBeforeReturn: DraftState? = null
+        var draftSaveReturnGate: CompletableDeferred<Unit>? = null
+        var nextConfigurationEmissionBeforeReturn: ToolConfiguration? = null
+        var configurationSaveReturnGate: CompletableDeferred<Unit>? = null
         var failBeforeCommitOnce = false
         var failAfterCommitOnce = false
+        var failConfigurationSaveOnce = false
+        var configurationSaveCalls = 0
         var gatedFindId: String? = null
         var findGate: CompletableDeferred<Unit>? = null
         var failFindIdOnce: String? = null
@@ -276,11 +656,44 @@ class AppViewModelTest {
         private var sequence = 0L
 
         override fun observeDraft(): Flow<DraftState> = draft
-        override fun observeHistory(): Flow<List<StoredDraw>> = history
+        override fun observeHistory(): Flow<List<StoredDraw>> = flow {
+            initialHistoryGate?.await()
+            emitAll(history)
+        }
+        override fun observeToolConfiguration(): Flow<ToolConfiguration> = configuration
 
         override suspend fun saveDraft(expectedRevision: Long, items: List<ChoiceItem>): DraftState {
             if (draft.value.revision != expectedRevision) throw DraftConflictException()
-            return DraftState(expectedRevision + 1, items.toList()).also { draft.value = it }
+            val saved = DraftState(expectedRevision + 1, items.toList())
+            draft.value = saved
+            nextDraftEmissionBeforeReturn?.let {
+                draft.value = it
+                nextDraftEmissionBeforeReturn = null
+            }
+            draftSaveReturnGate?.await()
+            return saved
+        }
+
+        override suspend fun saveToolConfiguration(
+            expectedRevision: Long,
+            diceCount: Int,
+            useCustomAnswers: Boolean,
+            customAnswers: List<ChoiceItem>,
+        ): ToolConfiguration {
+            configurationSaveCalls += 1
+            if (failConfigurationSaveOnce) {
+                failConfigurationSaveOnce = false
+                throw IOException("Injected configuration transaction rollback")
+            }
+            if (configuration.value.revision != expectedRevision) throw ToolConfigurationConflictException()
+            val saved = ToolConfiguration(expectedRevision + 1, diceCount, useCustomAnswers, customAnswers.map { it.copy() })
+            configuration.value = saved
+            nextConfigurationEmissionBeforeReturn?.let {
+                configuration.value = it
+                nextConfigurationEmissionBeforeReturn = null
+            }
+            configurationSaveReturnGate?.await()
+            return saved
         }
 
         override suspend fun commit(result: DrawResult): StoredDraw {

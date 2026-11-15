@@ -12,7 +12,6 @@ import androidx.compose.material.icons.outlined.Casino
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Style
 import androidx.compose.material.icons.outlined.Toll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,6 +42,7 @@ import com.suixuan.app.ui.history.HistoryScreen
 import com.suixuan.app.ui.tools.CoinScreen
 import com.suixuan.app.ui.tools.DiceScreen
 import com.suixuan.app.ui.tools.MagicBallScreen
+import com.suixuan.app.ui.tools.LetterScreen
 import com.suixuan.app.ui.tools.TemplatesScreen
 import com.suixuan.app.ui.wheel.WheelScreen
 
@@ -68,8 +68,12 @@ fun SuixuanApp(model: AppViewModel) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }, actions = {
-                IconButton(onClick = { model.navigate(Destination.TEMPLATES) }) {
-                    Icon(Icons.Outlined.Style, contentDescription = "情境模板")
+                if (state.destination == Destination.WHEEL || state.destination == Destination.LETTER) {
+                    val showLetter = state.destination == Destination.WHEEL
+                    TextButton(onClick = { model.navigate(if (showLetter) Destination.LETTER else Destination.WHEEL) },
+                        modifier = Modifier.testTag(if (showLetter) "modeLetter" else "modeWheel")) {
+                        Text(if (showLetter) "A—Z" else "转盘")
+                    }
                 }
                 IconButton(onClick = { model.navigate(Destination.HISTORY) }, modifier = Modifier.testTag("historyButton")) {
                     Icon(Icons.Outlined.History, contentDescription = "历史记录")
@@ -88,21 +92,30 @@ fun SuixuanApp(model: AppViewModel) {
                         Destination.DICE -> Icons.Outlined.Casino
                         else -> Icons.Outlined.AutoAwesome
                     }
-                    NavigationBarItem(selected = state.destination == destination,
-                        onClick = { model.navigate(destination) },
+                    NavigationBarItem(selected = state.destination == destination ||
+                        (destination == Destination.WHEEL && state.destination == Destination.LETTER),
+                        onClick = { model.navigate(destination) }, modifier = Modifier.testTag("nav${destination.name}"),
                         icon = { Icon(icon, contentDescription = null) }, label = { Text(destination.label) })
                 }
             }
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
+            if (state.pendingSave && state.pendingTool != state.destination.tool) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("${state.pendingTool?.displayName().orEmpty()}结果尚待确认保存。", Modifier.weight(1f))
+                    TextButton(onClick = model::retrySave, enabled = !state.busy) { Text("重试保存") }
+                }
+            }
             when (state.destination) {
                 Destination.WHEEL -> WheelScreen(state, model::addCandidate, model::editCandidate,
                     model::removeCandidate, model::loadExample, model::spin, model::retrySave, model::finishAnimation)
                 Destination.HISTORY -> HistoryScreen(state.history, state.editable, model::clearHistory)
-                Destination.COIN -> CoinScreen()
-                Destination.DICE -> DiceScreen()
-                Destination.MAGIC -> MagicBallScreen()
+                Destination.COIN -> CoinScreen(state, model::flipCoin, model::retrySave, model::finishAnimation)
+                Destination.DICE -> DiceScreen(state, model::changeDiceCount, model::rollDice, model::retrySave, model::finishAnimation)
+                Destination.MAGIC -> MagicBallScreen(state, model::changeAnswerMode, model::addAnswer,
+                    model::editAnswer, model::removeAnswer, model::askMagicBall, model::retrySave, model::finishAnimation)
+                Destination.LETTER -> LetterScreen(state, model::drawLetter, model::retrySave, model::finishAnimation)
                 Destination.TEMPLATES -> TemplatesScreen()
             }
         }
@@ -118,7 +131,7 @@ fun SuixuanApp(model: AppViewModel) {
                     }
                     Switch(checked = state.reduceMotion, onCheckedChange = model::setReduceMotion)
                 }
-                Text("当前版本已提供转盘与历史。其余工具和模板正在开发。",
+                Text("五种随机工具均可离线使用。情境模板仍在开发。",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }, confirmButton = { TextButton(onClick = { settingsOpen = false }) { Text("完成") } },

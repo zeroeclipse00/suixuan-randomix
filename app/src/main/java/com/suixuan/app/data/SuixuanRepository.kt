@@ -11,6 +11,13 @@ import kotlinx.coroutines.flow.map
 
 data class DraftState(val revision: Long = 0, val items: List<ChoiceItem> = emptyList())
 
+data class ToolConfiguration(
+    val revision: Long = 0,
+    val diceCount: Int = 1,
+    val useCustomAnswers: Boolean = false,
+    val customAnswers: List<ChoiceItem> = emptyList(),
+)
+
 data class StoredDraw(
     val sequence: Long,
     val result: DrawResult,
@@ -18,13 +25,21 @@ data class StoredDraw(
 )
 
 class DraftConflictException : IllegalStateException("候选项已被更新，请重新载入后保存")
+class ToolConfigurationConflictException : IllegalStateException("工具设置已被更新，请重新载入后保存")
 class DrawConflictException : IllegalStateException("同一抽取编号对应了不同内容，未覆盖已有结果")
 
 /** UI depends on this interface, so storage errors can be injected in coordinator tests. */
 interface DecisionRepository {
     fun observeDraft(): Flow<DraftState>
     fun observeHistory(): Flow<List<StoredDraw>>
+    fun observeToolConfiguration(): Flow<ToolConfiguration>
     suspend fun saveDraft(expectedRevision: Long, items: List<ChoiceItem>): DraftState
+    suspend fun saveToolConfiguration(
+        expectedRevision: Long,
+        diceCount: Int,
+        useCustomAnswers: Boolean,
+        customAnswers: List<ChoiceItem>,
+    ): ToolConfiguration
     suspend fun commit(result: DrawResult): StoredDraw
     suspend fun find(drawId: String): StoredDraw?
     suspend fun clearHistory()
@@ -40,6 +55,34 @@ class SuixuanRepository(private val database: SuixuanDatabase) : DecisionReposit
     override fun observeHistory(): Flow<List<StoredDraw>> = dao.observeHistory()
         .map { records -> records.map { it.toStoredDraw() } }
         .flowOn(Dispatchers.IO)
+
+    override fun observeToolConfiguration(): Flow<ToolConfiguration> = dao.observeToolConfiguration()
+        .map { it?.toConfiguration() ?: ToolConfiguration() }
+        .flowOn(Dispatchers.IO)
+
+    override suspend fun saveToolConfiguration(
+        expectedRevision: Long,
+        diceCount: Int,
+        useCustomAnswers: Boolean,
+        customAnswers: List<ChoiceItem>,
+    ): ToolConfiguration {
+        require(expectedRevision >= 0) { "工具设置版本不能为负数" }
+        val validDiceCount = InputValidator.diceCount(diceCount)
+        val answers = InputValidator.magicAnswers(customAnswers, allowEmpty = true)
+        val answersJson = SnapshotCodec.encodeItems(answers)
+        return database.withTransaction {
+            val currentRevision = dao.getToolConfiguration()?.revision ?: 0
+            if (currentRevision != expectedRevision) throw ToolConfigurationConflictException()
+            val next = ToolConfigurationEntity(
+                revision = Math.addExact(currentRevision, 1),
+                diceCount = validDiceCount,
+                useCustomAnswers = useCustomAnswers,
+                customAnswersJson = answersJson,
+            )
+            dao.writeToolConfiguration(next)
+            next.toConfiguration()
+        }
+    }
 
     override suspend fun saveDraft(expectedRevision: Long, items: List<ChoiceItem>): DraftState {
         require(expectedRevision >= 0) { "候选项版本不能为负数" }
@@ -84,6 +127,13 @@ class SuixuanRepository(private val database: SuixuanDatabase) : DecisionReposit
     }
 
     private fun DraftEntity.toState() = DraftState(revision, SnapshotCodec.decodeItems(itemsJson))
+
+    private fun ToolConfigurationEntity.toConfiguration() = ToolConfiguration(
+        revision = revision,
+        diceCount = InputValidator.diceCount(diceCount),
+        useCustomAnswers = useCustomAnswers,
+        customAnswers = InputValidator.magicAnswers(SnapshotCodec.decodeItems(customAnswersJson), allowEmpty = true),
+    )
 
     private fun HistoryEntity.toStoredDraw() = StoredDraw(sequence, SnapshotCodec.decode(snapshotJson), committedAtMillis)
 

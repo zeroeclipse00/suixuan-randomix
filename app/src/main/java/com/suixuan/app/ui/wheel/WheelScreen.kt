@@ -86,7 +86,8 @@ fun WheelScreen(
     var deleting by remember { mutableStateOf<ChoiceItem?>(null) }
     val rotation = remember { Animatable(0f) }
     val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
-    val wheelSize = (windowHeight * 0.27f).coerceIn(150.dp, 240.dp)
+    // Leave the result card visible above the fixed action on short displays.
+    val wheelSize = (windowHeight * if (windowHeight < 700.dp) 0.21f else 0.27f).coerceIn(130.dp, 240.dp)
     val wheelItems = if (state.animating) state.result?.request?.items ?: state.draft.items else state.draft.items
     LaunchedEffect(state.draft.revision) {
         pendingInput?.let { value ->

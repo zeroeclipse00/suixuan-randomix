@@ -2,9 +2,11 @@
 
 [![Android framework checks](https://github.com/zeroeclipse00/suixuan-randomix/actions/workflows/android.yml/badge.svg)](https://github.com/zeroeclipse00/suixuan-randomix/actions/workflows/android.yml)
 
-基于 AppForge `RandomixDecisionMaker` 选题设计的离线随机决策工具箱，计划提供转盘、硬币、骰子、灵感球、字母抽取、情境模板和历史记录。
+基于 AppForge `RandomixDecisionMaker` 选题设计的离线随机决策工具箱，包含转盘、硬币、骰子、灵感球、字母抽取和历史记录；情境模板与其他增强功能仍在后续范围中。
 
-**当前已有可构建运行的 Android 框架：共享领域与 Room 数据层、转盘和历史最小流程已验证；其他工具保留独立待开发页面，便于组员继续分工。**
+**当前为 0.2.0 五工具可运行基线：转盘、硬币、1—3 个骰子、默认/自定义答案灵感球和 A—Z 字母共用保存恢复流程。39 个 JVM 与 19 个 API 35 设备测试全部通过，lint 为 0 错误；已验证旧版数据升级保留。模板与完整设置仍待后续，不代表完整实验已验收。**
+
+字母入口位于转盘首页右上角的 **A—Z**，同一位置可切回转盘；未实现的模板入口暂不展示。
 
 ## 文档导航
 
@@ -17,16 +19,17 @@
 | [UI 与交互](docs/ui-design.md) | 页面、导航、视觉和异常状态 |
 | [实施阶段](docs/implementation.md) | 按依赖组织工作，不设时间任务表 |
 | [开发环境搭建](docs/development-environment.md) | 组员从干净克隆配置 JDK/SDK、构建、测试与设备排查 |
-| [框架交接](docs/handoff.md) | 当前功能边界、组员任务包、共享接口与接手步骤 |
-| [框架验证结果](docs/testing/framework-results.md) | 本轮实际构建、26 个 JVM 测试、10 个设备测试与限制 |
+| [功能与框架交接](docs/handoff.md) | 0.2.0 实现边界、共享接口、继续任务与接手步骤 |
+| [框架验证结果](docs/testing/framework-results.md) | 已验证框架基线与限制；新增功能回归结果另据实际记录更新 |
+| [五工具验证结果](docs/testing/tools-results.md) | 0.2.0 测试、迁移、小屏交互、实际问题与限制 |
 | [测试与验收](docs/testing/acceptance.md) | 需求对应测试、关键场景与通过条件 |
 | [公开过程记录](docs/process/README.md) | 已完成工作、Token 口径与隐私边界 |
 
-## 计划技术路线
+## 技术路线
 
-Kotlin、Jetpack Compose、Material 3、ViewModel 和 Room。具体依赖版本将在环境核验与工程建立阶段固定。
+Kotlin、Jetpack Compose、Material 3、ViewModel 和 Room。固定依赖版本、独立搭建和任务入口见开发环境文档。
 
-当前转盘和历史无需联网；首次构建需下载官方依赖，网络与缓存配置见开发环境文档。
+五类工具均使用本地逻辑与存储，不在应用内调用大模型。首次构建需下载官方依赖，网络与缓存配置见开发环境文档。
 
 ## 运行框架
 
