@@ -11,6 +11,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Update
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
@@ -20,6 +21,19 @@ data class DraftEntity(
     @PrimaryKey val singletonId: Int = 1,
     val revision: Long,
     val itemsJson: String,
+    val sourceTemplateId: String? = null,
+    val sourceTemplateRevision: Long? = null,
+    val sourceTemplateName: String? = null,
+)
+
+@Entity(tableName = "decision_templates", indices = [Index(value = ["nameKey"], unique = true)])
+data class TemplateEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val nameKey: String,
+    val revision: Long,
+    val itemsJson: String,
+    val updatedAtMillis: Long,
 )
 
 @Entity(tableName = "tool_configuration")
@@ -41,6 +55,24 @@ data class HistoryEntity(
 
 @Dao
 interface SuixuanDao {
+    @Query("SELECT * FROM decision_templates ORDER BY updatedAtMillis DESC, nameKey ASC, id ASC")
+    fun observeTemplates(): Flow<List<TemplateEntity>>
+
+    @Query("SELECT * FROM decision_templates WHERE id = :id LIMIT 1")
+    suspend fun findTemplate(id: String): TemplateEntity?
+
+    @Query("SELECT * FROM decision_templates WHERE nameKey = :nameKey LIMIT 1")
+    suspend fun findTemplateByNameKey(nameKey: String): TemplateEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertTemplate(template: TemplateEntity)
+
+    @Update(onConflict = OnConflictStrategy.ABORT)
+    suspend fun updateTemplate(template: TemplateEntity): Int
+
+    @Query("DELETE FROM decision_templates WHERE id = :id AND revision = :expectedRevision")
+    suspend fun deleteTemplate(id: String, expectedRevision: Long): Int
+
     @Query("SELECT * FROM tool_configuration WHERE singletonId = 1")
     fun observeToolConfiguration(): Flow<ToolConfigurationEntity?>
 
@@ -76,8 +108,8 @@ interface SuixuanDao {
 }
 
 @Database(
-    entities = [DraftEntity::class, HistoryEntity::class, ToolConfigurationEntity::class],
-    version = 2,
+    entities = [DraftEntity::class, HistoryEntity::class, ToolConfigurationEntity::class, TemplateEntity::class],
+    version = 3,
     exportSchema = true,
 )
 abstract class SuixuanDatabase : RoomDatabase() {
@@ -104,9 +136,29 @@ abstract class SuixuanDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `wheel_draft` ADD COLUMN `sourceTemplateId` TEXT")
+                database.execSQL("ALTER TABLE `wheel_draft` ADD COLUMN `sourceTemplateRevision` INTEGER")
+                database.execSQL("ALTER TABLE `wheel_draft` ADD COLUMN `sourceTemplateName` TEXT")
+                database.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `decision_templates` (
+                        `id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `nameKey` TEXT NOT NULL,
+                        `revision` INTEGER NOT NULL,
+                        `itemsJson` TEXT NOT NULL,
+                        `updatedAtMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )""".trimIndent(),
+                )
+                database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_decision_templates_nameKey` ON `decision_templates` (`nameKey`)")
+            }
+        }
+
         fun open(context: Context, name: String = "suixuan.db"): SuixuanDatabase =
             Room.databaseBuilder(context.applicationContext, SuixuanDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

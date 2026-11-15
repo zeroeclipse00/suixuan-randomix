@@ -4,6 +4,7 @@ import com.suixuan.app.domain.ChoiceItem
 import com.suixuan.app.domain.DrawRequest
 import com.suixuan.app.domain.DrawResult
 import com.suixuan.app.domain.InputValidator
+import com.suixuan.app.domain.TemplateRef
 import com.suixuan.app.domain.ToolType
 import java.util.Collections
 import org.json.JSONArray
@@ -11,7 +12,7 @@ import org.json.JSONObject
 
 /** A versioned value snapshot; no future lookup of a mutable template is needed. */
 internal object SnapshotCodec {
-    private const val VERSION = 1
+    private const val VERSION = 2
 
     fun encodeItems(items: List<ChoiceItem>): String = itemsArray(items).toString()
 
@@ -25,6 +26,13 @@ internal object SnapshotCodec {
             put("items", itemsArray(result.request.items))
             put("diceCount", result.request.diceCount)
             put("createdAtMillis", result.request.createdAtMillis)
+            put("sourceTemplate", result.request.sourceTemplate?.let { source ->
+                JSONObject().apply {
+                    put("id", source.id)
+                    put("revision", source.revision)
+                    put("name", source.name)
+                }
+            } ?: JSONObject.NULL)
         })
         put("selectedItemId", result.selectedItemId ?: JSONObject.NULL)
         put("selectedIndex", result.selectedIndex ?: JSONObject.NULL)
@@ -36,6 +44,10 @@ internal object SnapshotCodec {
     fun validate(result: DrawResult) {
         require(result.request.id.isNotBlank()) { "抽取编号不能为空" }
         require(result.displayText.isNotBlank()) { "抽取结果不能为空" }
+        result.request.sourceTemplate?.let { source ->
+            require(source.id.isNotBlank() && source.revision > 0) { "模板来源不合法" }
+            require(InputValidator.templateName(source.name) == source.name) { "模板来源名称不合法" }
+        }
         when (result.request.tool) {
             ToolType.WHEEL, ToolType.MAGIC_BALL -> {
                 val validItems = if (result.request.tool == ToolType.WHEEL) {
@@ -75,7 +87,8 @@ internal object SnapshotCodec {
 
     fun decode(json: String): DrawResult {
         val snapshot = JSONObject(json)
-        require(snapshot.getInt("snapshotVersion") == VERSION) { "不支持的历史快照版本" }
+        val version = snapshot.getInt("snapshotVersion")
+        require(version in 1..VERSION) { "不支持的历史快照版本" }
         val request = snapshot.getJSONObject("request")
         return DrawResult(
             request = DrawRequest(
@@ -84,6 +97,11 @@ internal object SnapshotCodec {
                 items = itemsFromArray(request.getJSONArray("items")),
                 diceCount = request.getInt("diceCount"),
                 createdAtMillis = request.getLong("createdAtMillis"),
+                sourceTemplate = if (version >= 2 && request.has("sourceTemplate") && !request.isNull("sourceTemplate")) {
+                    request.getJSONObject("sourceTemplate").let { source ->
+                        TemplateRef(source.getString("id"), source.getLong("revision"), source.getString("name"))
+                    }
+                } else null,
             ),
             selectedItemId = if (snapshot.isNull("selectedItemId")) null else snapshot.getString("selectedItemId"),
             selectedIndex = if (snapshot.isNull("selectedIndex")) null else snapshot.getInt("selectedIndex"),

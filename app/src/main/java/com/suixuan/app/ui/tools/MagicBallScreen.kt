@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -56,6 +57,7 @@ fun MagicBallScreen(
     draw: () -> Unit,
     retry: () -> Unit,
     finish: (String?) -> Unit,
+    dirtyChanged: (Boolean) -> Unit = {},
 ) {
     val progress = toolRevealProgress(state, finish)
     val answers = state.toolConfig.customAnswers
@@ -64,9 +66,20 @@ fun MagicBallScreen(
     var pendingAddRevision by rememberSaveable { mutableStateOf(-1L) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var editText by rememberSaveable { mutableStateOf("") }
+    var originalEditText by rememberSaveable { mutableStateOf("") }
     var pendingEditRevision by rememberSaveable { mutableStateOf(-1L) }
     var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingDeleteRevision by rememberSaveable { mutableStateOf(-1L) }
+    var discardEdit by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(input, editingId, editText, originalEditText) {
+        dirtyChanged(input.isNotEmpty() || (editingId != null && originalEditText != editText))
+    }
+    DisposableEffect(Unit) { onDispose { dirtyChanged(false) } }
+    fun closeEditor() {
+        if (state.savingConfig) return
+        if (originalEditText != editText) discardEdit = true
+        else { editingId = null; pendingEditRevision = -1L }
+    }
 
     // Boolean callbacks acknowledge validation/dispatch, not an asynchronous database commit.
     LaunchedEffect(state.toolConfig.revision, state.savingConfig) {
@@ -103,7 +116,7 @@ fun MagicBallScreen(
     ToolScaffold(
         state, "给灵感一点空间", "先想一个问题，再从答案池里遇见一个回应。",
         "问一次灵感球", "magicDraw", draw, retry,
-        enabled = !customMode || answers.isNotEmpty(), showError = false,
+        enabled = (!customMode || answers.isNotEmpty()) && input.isEmpty(), showError = false,
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -166,6 +179,8 @@ fun MagicBallScreen(
             if (answers.size == InputValidator.MAX_MAGIC_ANSWERS) {
                 Text("已达 30 条上限，可以编辑或删除已有答案。", style = MaterialTheme.typography.bodySmall)
             }
+            if (input.isNotEmpty()) TextButton(onClick = { input = "" }, enabled = state.editable,
+                modifier = Modifier.testTag("clearAnswerInput")) { Text("清空未添加的输入") }
             if (editingId == null && deletingId == null) ToolErrorPanel(state, retry)
         }
         if (answers.isEmpty()) {
@@ -175,7 +190,7 @@ fun MagicBallScreen(
             Card(Modifier.fillMaxWidth().testTag("answer_${item.id}")) {
                 Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(item.label, Modifier.weight(1f).padding(vertical = 12.dp))
-                    IconButton(onClick = { editingId = item.id; editText = item.label; pendingEditRevision = -1L },
+                    IconButton(onClick = { editingId = item.id; editText = item.label; originalEditText = item.label; pendingEditRevision = -1L },
                         enabled = state.editable, modifier = Modifier.testTag("editAnswer_${item.id}")) {
                         Icon(Icons.Outlined.Edit, contentDescription = "编辑 ${item.label}")
                     }
@@ -190,7 +205,7 @@ fun MagicBallScreen(
 
     editingId?.let { id ->
         AlertDialog(
-            onDismissRequest = { if (!state.savingConfig) { editingId = null; pendingEditRevision = -1L } },
+            onDismissRequest = ::closeEditor,
             title = { Text("编辑答案") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -207,7 +222,7 @@ fun MagicBallScreen(
                 }, enabled = state.editable, modifier = Modifier.testTag("saveAnswer")) { Text("保存") }
             },
             dismissButton = {
-                TextButton(onClick = { editingId = null; pendingEditRevision = -1L },
+                TextButton(onClick = ::closeEditor,
                     enabled = !state.savingConfig) { Text("取消") }
             },
         )
@@ -238,4 +253,11 @@ fun MagicBallScreen(
             },
         )
     }
+    if (discardEdit && editingId != null) AlertDialog(
+        onDismissRequest = { discardEdit = false }, title = { Text("放弃答案修改？") },
+        text = { Text("这次编辑尚未保存，原答案会保留。") },
+        confirmButton = { TextButton(onClick = { discardEdit = false; editingId = null; pendingEditRevision = -1L },
+            modifier = Modifier.testTag("discardAnswerEdit")) { Text("放弃修改") } },
+        dismissButton = { TextButton(onClick = { discardEdit = false }) { Text("继续编辑") } },
+    )
 }

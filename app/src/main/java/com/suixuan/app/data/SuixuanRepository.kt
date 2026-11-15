@@ -4,12 +4,17 @@ import androidx.room.withTransaction
 import com.suixuan.app.domain.ChoiceItem
 import com.suixuan.app.domain.DrawResult
 import com.suixuan.app.domain.InputValidator
+import com.suixuan.app.domain.TemplateRef
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
-data class DraftState(val revision: Long = 0, val items: List<ChoiceItem> = emptyList())
+data class DraftState(
+    val revision: Long = 0,
+    val items: List<ChoiceItem> = emptyList(),
+    val sourceTemplate: TemplateRef? = null,
+)
 
 data class ToolConfiguration(
     val revision: Long = 0,
@@ -33,6 +38,13 @@ interface DecisionRepository {
     fun observeDraft(): Flow<DraftState>
     fun observeHistory(): Flow<List<StoredDraw>>
     fun observeToolConfiguration(): Flow<ToolConfiguration>
+    fun observeTemplates(): Flow<List<DecisionTemplate>>
+    suspend fun createTemplate(name: String, expectedDraftRevision: Long): TemplateDraftResult
+    suspend fun updateTemplate(id: String, expectedRevision: Long, name: String, items: List<ChoiceItem>): DecisionTemplate
+    suspend fun deleteTemplate(id: String, expectedRevision: Long)
+    suspend fun applyTemplate(id: String, expectedTemplateRevision: Long, expectedDraftRevision: Long): DraftState
+    suspend fun updateTemplateFromDraft(expectedDraftRevision: Long): TemplateDraftResult
+    suspend fun importExampleTemplates(): Int
     suspend fun saveDraft(expectedRevision: Long, items: List<ChoiceItem>): DraftState
     suspend fun saveToolConfiguration(
         expectedRevision: Long,
@@ -47,6 +59,26 @@ interface DecisionRepository {
 
 class SuixuanRepository(private val database: SuixuanDatabase) : DecisionRepository {
     private val dao = database.dao()
+    private val templates = TemplateStore(database)
+
+    override fun observeTemplates(): Flow<List<DecisionTemplate>> = templates.observeTemplates()
+
+    override suspend fun createTemplate(name: String, expectedDraftRevision: Long): TemplateDraftResult =
+        templates.createTemplate(name, expectedDraftRevision)
+
+    override suspend fun updateTemplate(id: String, expectedRevision: Long, name: String, items: List<ChoiceItem>): DecisionTemplate =
+        templates.updateTemplate(id, expectedRevision, name, items)
+
+    override suspend fun deleteTemplate(id: String, expectedRevision: Long) =
+        templates.deleteTemplate(id, expectedRevision)
+
+    override suspend fun applyTemplate(id: String, expectedTemplateRevision: Long, expectedDraftRevision: Long): DraftState =
+        templates.applyTemplate(id, expectedTemplateRevision, expectedDraftRevision)
+
+    override suspend fun updateTemplateFromDraft(expectedDraftRevision: Long): TemplateDraftResult =
+        templates.updateTemplateFromDraft(expectedDraftRevision)
+
+    override suspend fun importExampleTemplates(): Int = templates.importExampleTemplates()
 
     override fun observeDraft(): Flow<DraftState> = dao.observeDraft()
         .map { it?.toState() ?: DraftState() }
@@ -89,9 +121,15 @@ class SuixuanRepository(private val database: SuixuanDatabase) : DecisionReposit
         val normalized = InputValidator.wheelItems(items, allowEmpty = true)
         val json = SnapshotCodec.encodeItems(normalized)
         return database.withTransaction {
-            val currentRevision = dao.getDraft()?.revision ?: 0
+            val current = dao.getDraft()
+            val currentRevision = current?.revision ?: 0
             if (currentRevision != expectedRevision) throw DraftConflictException()
-            val next = DraftEntity(revision = Math.addExact(currentRevision, 1), itemsJson = json)
+            val next = DraftEntity(
+                revision = Math.addExact(currentRevision, 1), itemsJson = json,
+                sourceTemplateId = current?.sourceTemplateId,
+                sourceTemplateRevision = current?.sourceTemplateRevision,
+                sourceTemplateName = current?.sourceTemplateName,
+            )
             dao.writeDraft(next)
             next.toState()
         }
@@ -126,7 +164,7 @@ class SuixuanRepository(private val database: SuixuanDatabase) : DecisionReposit
         database.withTransaction { dao.clearHistory() }
     }
 
-    private fun DraftEntity.toState() = DraftState(revision, SnapshotCodec.decodeItems(itemsJson))
+    private fun DraftEntity.toState() = toDraftState()
 
     private fun ToolConfigurationEntity.toConfiguration() = ToolConfiguration(
         revision = revision,

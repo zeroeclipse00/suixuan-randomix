@@ -2,106 +2,111 @@
 
 ## 1. 当前版本与验证边界
 
-当前代码版本为 **0.2.0**：在原框架和转盘纵向流程上补充 ST-04 的四工具界面、持久化配置及跨工具协调。本轮 39 个 JVM 与 19 个 API 35 设备测试全部通过，lint 为 0 错误；真实 v1→v2 升级的数据逐字段保留已验证。已形成可继续分工的五工具基线，不能据此宣布全部 P0 或完整实验验收。
+当前代码版本为 **0.3.0**，推进 ST-05 的模板、来源快照、完整偏好设置和未保存输入保护。本轮 55 项 JVM 和 45 项设备测试全部通过，构建通过、lint 零错误。详细条件与限制见[模板与设置验证](testing/templates-settings-results.md)，不能外推为全设备或全部 P0 验收完成。
 
-本轮环境、具体覆盖与警告见[五工具验证](testing/tools-results.md)，早期基线见[框架结果](testing/framework-results.md)，工作衔接见[公开工作记录](process/work-log.md)。
+已实际完成 v2→v3 覆盖升级样本检查：原草稿、7 条历史与工具配置逐字段保留，新模板表初始为 0，不自动播种示例。设备联合检查已通过，剩余限制以[公开工作记录](process/work-log.md)及其验证链接为准。0.2.0 的历史证据见[五工具验证](testing/tools-results.md)，更早基线见[框架结果](testing/framework-results.md)。
 
-| 范围 | 0.2.0 代码边界 | 本轮交接状态 |
+| 范围 | 0.3.0 实现边界 | 验证与后续边界 |
 |---|---|---|
-| 工程 | 单 app、固定依赖、官方 Wrapper、版本号 0.2.0 | 本地构建、安装、测试与 lint 通过 |
-| 领域 | 五类随机逻辑、输入校验、可替换随机源、角度公式、内置默认答案 | 20 项领域测试通过 |
-| 数据 | 草稿、结果快照、幂等、提交序号、1000 条历史、版本化工具配置 | 15 项 Room 设备测试及真实覆盖安装迁移通过 |
-| 转盘 | 候选增删改、示例、真实抽取、保存后动画、重试 | 原流程回归与普通动画截图检查通过 |
-| 硬币 | 正反面、简短二维翻转、结果与历史 | 设备流程、跨工具隔离及普通动画检查通过 |
-| 骰子 | 1—3 个独立六面骰、数量保存、点阵、总和 | 三骰设备流程及重启后相同结果恢复通过 |
-| 灵感球 | 默认池、自定义模式、答案增删改、空池禁用/不回退、单项合法 | 空池、唯一答案及修改不改旧历史设备流程通过 |
-| 字母 | A—Z 独立揭示，转盘首页右上角 A—Z/转盘切换 | 领域 A/Z 边界及设备抽取/切换隔离通过 |
-| 历史 | 五类结果、工具筛选、快照详情、清空确认 | 筛选/快照设备流程通过；数据库分页仍待完善 |
-| 协调 | 按工具隔离结果、统一保存重试、按请求 ID 结束展示、配置启动读取 | 19 项 ViewModel 测试通过；含延迟和失败注入 |
-| 设置 | 减少动画、上次工具保存、跟随系统浅深色 | 已有实现；独立浅/深/跟随系统选择仍待做 |
-| 模板及选做 | 模板页/目的地保留供后续实现，导航入口暂不展示 | 模板 P0 未完成；不重复抽签 P1、分享卡 P2 未启动 |
+| 工程与五工具 | 既有转盘、硬币、骰子、灵感球、字母、共享保存/恢复 | 100 项测试覆盖本轮与已有路径，具体层次见结果页 |
+| 模板创建 | 从已保存草稿创建，名称规范化唯一，明确导入示例 | 新建只编辑名称和预览草稿；改变选项先回转盘或创建后编辑 |
+| 模板编辑 | 名称、候选增删改、上移/下移顺序，版本 CAS | 冲突/失败保留文本；确认放弃后才重新载入当前版本 |
+| 模板套用/删除 | 确认覆盖草稿，套用复制，删除不清草稿或历史 | 以打开确认时的模板版本提交；过期操作拒绝 |
+| 来源更新与另存 | 草稿保留来源 ID/版本/名称，更新原来源或保存独立模板 | 来源已删/变更时不静默覆盖，可另存或明确套用新版本 |
+| 快照与升级 | 新抽取保存来源信息，旧历史仍可读取；Room schema v3 | 升级样本保留已验证；精确旧 schema、来源快照、CAS 与回滚设备回归通过 |
+| 完整设置 | 跟随系统/浅色/深色、减少动画、恢复上次工具、应用版本/离线说明 | 设置读写失败可见且可重试，读写失败注入、设置组件、实际路由与 Activity 重建检查通过；冷启动两种恢复行为也已验证 |
+| 未保存输入 | 转盘/答案新增与编辑保护，模板表单重建保留，切页/退出确认 | 保存成功才清空/关窗；不同设备、键盘与大字体仍需扩展矩阵 |
+| 历史 | 五工具筛选、快照详情、清空、最多 1000 条 | 数据库分页尚未完成，LazyColumn 不等于分页查询 |
+| 选做 | 不重复抽签 P1、结果分享卡 P2 | 未启动，不在交付中宣称已实现 |
 
-## 2. 第一次接手
+## 2. 第一次接手与手工检查
 
-1. 按[开发环境](development-environment.md)从干净 clone 配置自己的 JDK/SDK，不复制其他成员的工具目录、私人代理或 `local.properties`。
-2. 执行 `:app:testDebugUnitTest :app:assembleDebug`，有设备时再执行 `:app:connectedDebugAndroidTest` 与人工检查；记录真正执行数量和限制。
-3. 安装后载入转盘示例并抽取，分别进入硬币、骰子、灵感球；字母通过首页右上 **A—Z** 进入，同一位置切回转盘。再查看按工具筛选和快照详情；模板入口暂不展示。
-4. 对灵感球启用空自定义池，确认不能抽取；添加、编辑、删除答案并重启，确认配置与历史分别符合规则。
-5. 阅读[架构契约](architecture.md)、[模块任务](modules.md)和[验收矩阵](testing/acceptance.md)，认领剩余模块后再改共享入口。
+1. 按[开发环境](development-environment.md)从干净 clone 配置自己的 JDK/SDK，不复制他人的工具目录、私人代理或 `local.properties`。
+2. 执行 `:app:testDebugUnitTest :app:assembleDebug`，有设备时再执行 `:app:connectedDebugAndroidTest` 和 lint；记录真实数量、版本与限制。
+3. 在转盘载入/添加候选，进入模板页，把已保存草稿创建为模板；编辑名称、选项和顺序，再确认套用，核对转盘与来源。
+4. 修改转盘只改变草稿；到模板页明确选择“更新来源”或“另存”。删除源模板后，验证草稿和历史仍保留，不能再假装更新已删除来源。
+5. 在编辑表单保持本地文本时制造外部版本更新，保存应报告冲突且保留文本；只有确认“放弃并重新载入”后才替换本地内容。
+6. 进入设置切换三种外观、减少动画与恢复上次工具；重启核对。字母从转盘右上 **A—Z** 进入，同一位置切回。
+7. 输入尚未保存内容后尝试切工具、模板、设置或返回；“继续编辑”应保留文本，明确放弃后才离开。
+8. 阅读[架构](architecture.md)、[模块任务](modules.md)与[验收矩阵](testing/acceptance.md)，只把有真实证据的行为标为已验证。
 
-应用主要入口、配置与领域路径都相对于 `app/src/main/java/com/suixuan/app/`。构建产物仍在 `app/build/outputs/apk/debug/app-debug.apk`；本页不分发本机 APK 或私有证据。
+下文 Kotlin 路径均相对 `app/src/main/java/com/suixuan/app/`。Debug APK 仍在 `app/build/outputs/apk/debug/app-debug.apk`；本页不分发本机安装包或原始私有证据。
 
-## 3. 共享接口与不可破坏的规则
+## 3. 共享接口与职责
 
-### 状态与页面
+### 3.1 页面与协调器
 
-`ui/AppViewModel.kt` 维护 `AppState`、当前工具、可编辑状态和结果隔离。页面只接收状态与动作回调，不直接使用随机源或仓储：
+`ui/AppViewModel.kt` 统一处理抽取、保存、恢复、模板和设置；页面只接状态与动作：
 
-- 硬币：`flipCoin()`；骰子：`rollDice()`、`changeDiceCount(count)`。
-- 灵感球：`askMagicBall()`、`changeAnswerMode(custom)`、`addAnswer/editAnswer/removeAnswer`。
-- 字母：`drawLetter()`；通用恢复：`retrySave()` 与 `finishAnimation(drawId)`。
-- `toolConfig` 包含递增版本、骰子数、自定义模式和答案列表；`savingConfig` 纳入统一禁用条件。
-- `pendingSave` 表示保存尚未确认，`pendingTool` 用于跨页面提示；换页面不能丢掉待确认操作。
+- 五工具：`spin/flipCoin/rollDice/askMagicBall/drawLetter`；配置通过 `changeDiceCount/changeAnswerMode/addAnswer/editAnswer/removeAnswer`。
+- 模板：`createTemplate/updateTemplate/deleteTemplate/applyTemplate/importExampleTemplates/updateSourceTemplate/refreshTemplates`。
+- 设置：`setThemeMode/setReduceMotion/setRestoreLastTool/retryReadSettings`。
+- 通用抽取恢复：`retrySave()`；动画结束只调用 `finishAnimation(drawId)`。
 
-`ui/tools/ToolScaffold.kt` 提供可滚动正文、固定底部按钮、结果/错误区和揭示动画。`busy/animating/pendingSave` 时不展示最终文字、图形或语义；动画仅揭示已保存结果，并按相同 request ID 通知结束。减少动画直接揭示，不改变概率和抽样次数。
+`AppState` 的 `templates/templatesLoading/templateBusy/templateError/templateNotice/templateSuccessVersion` 表达模板状态。回调返回 true 仅表示校验/派发成功，表单等实际 `templateSuccessVersion` 递增才关闭；字段/版本冲突不清空本地输入。
 
-答案新增/编辑回调返回成功仅表示校验与派发成功。表单通过工具配置新版本及实际保存内容确认成功后才清空/关闭；失败保留输入。后续修改不得把它简化为“点击保存立即关窗”。
+`WheelScreen` 末尾的 `openTemplates/dirtyChanged` 回调接入根导航保护；输入非空或编辑变化即为未保存。模板表单使用稳定 ID 列表 Saver 保存名称、文本、顺序和预期版本；独立 Dialog 内滚动正文与固定操作适配短屏，取消改动先确认。
 
-### 仓储与迁移
+`ui/tools/ToolScaffold.kt` 的动画只展示已保存结果，busy/animating/pendingSave 时不揭示最终文本、图形或语义。来源名称与版本是用户可解释的快照，不是实时引用当前模板来改写过去。
 
-`data/DecisionRepository` 的实际定义位于 `data/SuixuanRepository.kt`：
+### 3.2 数据与模板
 
-```kotlin
-observeDraft(): Flow<DraftState>
-observeHistory(): Flow<List<StoredDraw>>
-observeToolConfiguration(): Flow<ToolConfiguration>
-saveDraft(expectedRevision, items): DraftState
-saveToolConfiguration(expectedRevision, diceCount, useCustomAnswers, customAnswers): ToolConfiguration
-commit(result): StoredDraw
-find(drawId): StoredDraw?
-clearHistory()
+`DecisionRepository` 定义位于 `data/SuixuanRepository.kt`，原草稿/历史/工具配置接口继续使用；新增模板摘要为：
+
+```text
+observeTemplates() -> Flow<List<DecisionTemplate>>
+createTemplate(name, expectedDraftRevision) -> TemplateDraftResult
+updateTemplate(id, expectedRevision, name, items) -> DecisionTemplate
+deleteTemplate(id, expectedRevision)
+applyTemplate(id, expectedTemplateRevision, expectedDraftRevision) -> DraftState
+updateTemplateFromDraft(expectedDraftRevision) -> TemplateDraftResult
+importExampleTemplates() -> Int
 ```
 
-以上仅为阅读摘要，签名与挂起属性以源码为准。增加仓储能力时同步真实实现、测试替身、容器与迁移，不能只改 UI。schema v2 新增工具配置；迁移保留原有草稿和历史，后续新增模板不得使用 destructive migration 清库。
+签名、挂起属性以源码为准。`data/TemplateStore.kt` 负责事务，`DecisionTemplate` 包含 ID、名称、版本、有序选项与更新时间。`DraftState.sourceTemplate` 和新抽取中的 `TemplateRef` 保存来源 ID、版本、名称；删除源模板不删除来源快照。
 
-### 一次抽取
+创建/另存严格从已保存草稿取选项，模板名去首尾空白并按规范化键唯一。更新采用 expectedRevision，套用原子复制候选与来源到草稿；更新来源会同步草稿关联到新版本。示例仅在用户明确导入时处理，同名/既有模板不覆盖，不在启动时播种。
 
-1. 同步关闭重复入口，冻结当前已保存输入，生成唯一请求与结果。
-2. 统一协调器先查询/提交；提交不明时按同 ID 确认，失败重试同一结果，不能重新抽样。
-3. 数据确认成功后显示相同结果的动画；动画回调不创建请求或写历史。
-4. 来源答案修改不改写旧快照；清空历史不删草稿和配置，也不能被旧回调重新填回。
+Room schema v3 包含模板与草稿来源字段，迁移保留旧数据；快照解码兼容旧结果。后续新增字段仍需提交 schema 和有意义的升级/事务检查，不能使用 destructive migration 清除队友数据。
 
-固定随机源只用于测试。正式操作和演示不预定答案，任何合法随机结果都能继续操作流程。
+### 3.3 偏好设置
 
-## 4. 后续可独立认领的工作包
+`settings/AppSettings.kt` 定义 `ThemeMode.SYSTEM/LIGHT/DARK`、`reduceMotion`、`restoreLastTool` 和合法的 `lastTool`。`SettingsRepository.read/write` 通过 `SharedPreferencesSettingsRepository` 读取或提交整份偏好，错误交由协调器呈现；不能把写入失败显示成已保存。
 
-| 工作包 | 主要修改范围 | 出口 |
+设置与业务数据职责分开：主题和动画不改变随机规则；关闭恢复上次工具后从转盘启动；非法历史偏好值有明确回退。设置页通过实际安装包读取版本，包含离线与本地数据说明。
+
+### 3.4 一次抽取不变量
+
+同步关闭重复入口，冻结已保存输入，生成一次结果，先确认/提交再展示。提交不明按同 ID 查找，重试同一结果，不重新抽样；动画回调不写历史。新快照包含当时的来源，修改/删除模板或答案不改写旧记录。固定随机源仅用于测试。
+
+## 4. 真实剩余工作
+
+| 工作包 | 修改范围 | 完成条件 |
 |---|---|---|
-| 模板 P0 | `ui/tools/TemplatesScreen.kt`、模板实体/仓储与迁移；集成人扩展共用入口 | 保存、套用、更新、另存、删除与版本；草稿和模板分离，旧快照不变 |
-| 历史完整性 | `ui/history/HistoryScreen.kt`、查询接口 | 真正分页、容量边界、长快照和清理恢复验证；不把 LazyColumn 当作数据库分页 |
-| 设置/可访问性 | 主题与设置入口、相关页面 | 独立主题选项、完整读屏标签、大字体和键盘/返回覆盖 |
-| 测试与集成 | 协调器测试、Room 迁移/故障、UI 与设备测试 | 五工具防连点、保存失败重试、跨工具恢复、配置持久化和旧数据升级证据 |
-| 复现与交付 | 运行说明、验证摘要、视频/报告素材 | 固定版本复现、阶段 Token 表、真实演示；不把私有原始对话公开 |
+| 历史分页 | 历史查询仓储与 `ui/history/HistoryScreen.kt` | 真正分批读取、稳定游标与筛选，清理/新增后边界不重不漏 |
+| 多设备与可访问性矩阵 | UI、生命周期、设置与相关测试 | API 26/35、不同尺寸/字体、读屏、键盘、返回、进程恢复和故障覆盖；未运行条件写明 |
+| 干净克隆复现 | 构建、环境、固定版本与交接说明 | 使用独立环境按说明重新构建/安装/验收，不依赖个人缓存或私有配置 |
+| 实验最终交付 | 公开过程、阶段 Token、视频与报告 | 固定同一提交，1—2 分钟真实演示、不超过 6 页报告及实际反思；受控交接原始证据 |
 
-P0 全部验证后才启动不重复抽签；分享卡是其后的可选项。两人或三人团队可按领域/数据、UI、集成测试合并职责，公共类型、Gradle、导航与 ViewModel 由集成人统一审阅。
+P0 未全部验收前不启动 P1/P2。各成员可按数据/领域、UI、集成测试协作，共享协议、迁移、Gradle、导航与 ViewModel 由集成人统一审阅。模板和三种主题已经实现，不再当作待开发占位任务分派。
 
-## 5. 关键 UI 检查与定位
+## 5. UI 自动化入口
 
-| 定位 | 稳定 testTag |
+| 范围 | 关键 testTag |
 |---|---|
-| 工具主操作 | `coinDraw`、`diceDraw`、`magicDraw`、`letterDraw` |
-| 字母/转盘切换 | `modeLetter`、`modeWheel` |
-| 骰子数量 | `diceCount1`、`diceCount2`、`diceCount3` |
-| 自定义模式/新增 | `customAnswerMode`、`answerInput`、`addAnswer` |
-| 答案编辑/删除 | `editAnswer_<id>`、`deleteAnswer_<id>`、`editAnswerInput`、`saveAnswer`、`confirmDeleteAnswer` |
-| 结果与故障 | `toolResult`、`toolError`、`retrySave` |
+| 转盘与保护 | `wheelList`、`candidateInput`、`clearCandidateInput`、`wheelTemplates`、`editCandidateInput`、`saveCandidateEdit`、`discardCandidateChanges` |
+| 模板列表 | `templatesList`、`templateCreate`、`templateCard_<id>`、`templateApply_<id>`、`templateEdit_<id>`、`templateDelete_<id>` |
+| 模板表单 | `templateEditorList`、`templateNameInput`、`templateSave`、`templateCancel`、`templateFormError` |
+| 模板选项 | `templateNewItemInput`、`templateAddItem`、`templateItemInput0..N`、`templateMoveUp0..N`、`templateMoveDown0..N`、`templateRemoveItem0..N` |
+| 确认与恢复 | `templateConfirmApply`、`templateConfirmDelete`、`templateReload`、`templateConfirmReload`、`templateDiscardChanges` |
+| 来源/示例 | `templateUpdateSource`、`templateConfirmUpdateSource`、`templateSaveAs`、`templateImportExamples`、`templateConfirmImport` |
+| 设置 | `themeSYSTEM`、`themeLIGHT`、`themeDARK`、`reduceMotion`、`restoreLastTool`、`retrySettings`、`appVersion` |
+| 导航放弃确认 | `discardNavigation`、`keepEditing` |
 
-在 360×640 短屏上，正文可滚动且底部抽取按钮固定。灵感球输入与长列表可能位于首屏下方，自动化应先滚动到输入/条目；人工须检查键盘弹出后可达性。三骰要核对每颗点阵、文字总和和大字体；所有工具在揭示前检查可见文字及无障碍语义均不泄漏结果。
-
-布局和动画源码审阅不能替代设备验证。实际测试数字、设备/API、失败修复、截图条件和未覆盖项目见五工具验证；下一轮按新增范围补证据，不沿用本轮结果冒充全面覆盖。
+LazyColumn 中未组合的条目应通过列表 tag 使用 `performScrollToNode`，不能直接对不存在的条目调用 `performScrollTo`。小屏人工检查须包含键盘弹出、长模板名/选项、版本冲突提示和 Dialog 固定底操作。源码审阅与构建通过不能代替设备覆盖。
 
 ## 6. 过程与隐私
 
-原始对话、逐调用量、实验原始记录、本机配置和原始截图保持私有。公开只记录功能进度、设计决策、验证摘要与聚合用量；任务/工作编号用于衔接私有原始证据，不公开身份或会话标识。
+原始对话、逐调用量、实验原始记录、本机配置和原始截图保持私有。公开只记录功能进度、设计决策、验证摘要与聚合用量；任务/工作编号衔接私有证据，不公开身份或会话标识。
 
-模块完成后更新真实状态、相关验收和工作记录。没有运行的检查保留“待验证”，已有失败追加修复与回归，不删改历史来改善描述。
+更新功能状态与验收时保留真实失败、修复和限制。最终测试数字、证据与固定交付版本由本轮实际结果填写，不复制旧版本总数充当当前结果。

@@ -1,6 +1,5 @@
 package com.suixuan.app.ui
 
-import androidx.core.content.edit
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.createSavedStateHandle
@@ -12,6 +11,11 @@ import com.suixuan.app.data.DecisionRepository
 import com.suixuan.app.data.DraftState
 import com.suixuan.app.data.StoredDraw
 import com.suixuan.app.data.ToolConfiguration
+import com.suixuan.app.data.DecisionTemplate
+import com.suixuan.app.data.TemplateConflictException
+import com.suixuan.app.data.TemplateNotFoundException
+import com.suixuan.app.data.MissingTemplateSourceException
+import com.suixuan.app.data.DraftConflictException
 import com.suixuan.app.domain.ChoiceItem
 import com.suixuan.app.domain.DefaultAnswers
 import com.suixuan.app.domain.DrawEngine
@@ -19,8 +23,11 @@ import com.suixuan.app.domain.DrawRequest
 import com.suixuan.app.domain.DrawResult
 import com.suixuan.app.domain.InputValidator
 import com.suixuan.app.domain.ToolType
+import com.suixuan.app.settings.AppSettings
+import com.suixuan.app.settings.ThemeMode
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -28,7 +35,7 @@ import kotlinx.coroutines.launch
 
 enum class Destination(val label: String, val tool: ToolType? = null) {
     WHEEL("转盘", ToolType.WHEEL), COIN("硬币", ToolType.COIN), DICE("骰子", ToolType.DICE),
-    MAGIC("灵感球", ToolType.MAGIC_BALL), LETTER("字母", ToolType.LETTER), HISTORY("历史"), TEMPLATES("模板")
+    MAGIC("灵感球", ToolType.MAGIC_BALL), LETTER("字母", ToolType.LETTER), HISTORY("历史"), TEMPLATES("模板"), SETTINGS("设置")
 }
 
 data class AppState(
@@ -44,10 +51,18 @@ data class AppState(
     val savingConfig: Boolean = false,
     val pendingSave: Boolean = false,
     val pendingTool: ToolType? = null,
-    val reduceMotion: Boolean = false,
+    val settings: AppSettings = AppSettings(),
+    val settingsError: String? = null,
+    val templates: List<DecisionTemplate> = emptyList(),
+    val templatesLoading: Boolean = true,
+    val templateBusy: Boolean = false,
+    val templateError: String? = null,
+    val templateNotice: String? = null,
+    val templateSuccessVersion: Long = 0,
     val error: String? = null,
 ) {
-    val editable get() = !loading && !busy && !savingDraft && !savingConfig && !pendingSave
+    val reduceMotion get() = settings.reduceMotion
+    val editable get() = !loading && !busy && !savingDraft && !savingConfig && !pendingSave && !templateBusy
 }
 
 /** One commit/retry gate shared by every tool. UI never generates a second result. */
@@ -59,24 +74,34 @@ class AppViewModel(
     private val saveMotionPreference: (Boolean) -> Unit = {},
     initialDestination: Destination = Destination.WHEEL,
     private val saveDestinationPreference: (Destination) -> Unit = {},
+    initialSettings: AppSettings? = null,
+    initialSettingsError: String? = null,
+    private val settingsWriter: (AppSettings) -> Boolean = { true },
+    private val settingsReader: (() -> AppSettings)? = null,
 ) : ViewModel() {
     private val initialRoute = Destination.entries.find { it.name == savedState.get<String>("destination") }
         ?: initialDestination
-    private val mutable = MutableStateFlow(AppState(destination = initialRoute, reduceMotion = initialReduceMotion))
+    private val mutable = MutableStateFlow(AppState(destination = initialRoute,
+        settings = initialSettings ?: AppSettings(reduceMotion = initialReduceMotion), settingsError = initialSettingsError))
     val state = mutable.asStateFlow()
     private var pending: DrawResult? = null
     private var draftReady = false
     private var configReady = false
     private var interactionRevision = 0L
+    private var templateSubscription: Job? = null
+    private var pendingSettings: AppSettings? = null
+    private var settingsReadUnavailable = initialSettingsError != null
     // A null entry intentionally hides an old result after its input was edited.
     private val lastResults = mutableMapOf<ToolType, DrawResult?>()
 
     init {
+        refreshTemplates()
         viewModelScope.launch {
             try {
                 repository.observeDraft().collect { draft ->
                     draftReady = true
-                    mutable.update { it.copy(draft = draft, loading = !(draftReady && configReady)) }
+                    mutable.update { it.copy(draft = if (draft.revision >= it.draft.revision) draft else it.draft,
+                        loading = !(draftReady && configReady)) }
                 }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
@@ -87,7 +112,8 @@ class AppViewModel(
             try {
                 repository.observeToolConfiguration().collect { config ->
                     configReady = true
-                    mutable.update { it.copy(toolConfig = config, loading = !(draftReady && configReady)) }
+                    mutable.update { it.copy(toolConfig = if (config.revision >= it.toolConfig.revision) config else it.toolConfig,
+                        loading = !(draftReady && configReady)) }
                 }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
@@ -140,15 +166,138 @@ class AppViewModel(
         finishAnimation()
         interactionRevision++
         savedState["destination"] = destination.name
-        if (destination.tool != null) saveDestinationPreference(destination)
+        if (destination.tool != null) {
+            if (pendingSettings != null) pendingSettings = pendingSettings?.copy(lastTool = destination.name)
+            else updateSettings { it.copy(lastTool = destination.name) }
+            saveDestinationPreference(destination)
+        }
         mutable.update { it.copy(destination = destination, result = visibleResult(destination),
             error = if (it.pendingSave) it.error else null) }
     }
 
     fun setReduceMotion(value: Boolean) {
-        saveMotionPreference(value)
-        mutable.update { it.copy(reduceMotion = value) }
-        if (value) finishAnimation()
+        if (updateSettings { it.copy(reduceMotion = value) }) {
+            saveMotionPreference(value)
+            if (value) finishAnimation()
+        }
+    }
+
+    fun setThemeMode(value: ThemeMode) { updateSettings { it.copy(themeMode = value) } }
+    fun setRestoreLastTool(value: Boolean) { updateSettings { it.copy(restoreLastTool = value) } }
+
+    private fun updateSettings(change: (AppSettings) -> AppSettings): Boolean {
+        if (settingsReadUnavailable) {
+            mutable.update { it.copy(settingsError = "尚未读取原设置，请先重试读取；当前使用默认值。") }
+            return false
+        }
+        val next = change(pendingSettings ?: mutable.value.settings)
+        return try {
+            check(settingsWriter(next)) { "设置未保存" }
+            pendingSettings = null
+            mutable.update { it.copy(settings = next, settingsError = null) }
+            true
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            pendingSettings = next
+            mutable.update { it.copy(settingsError = "设置未保存，请重试；仍使用原来的设置。") }
+            false
+        }
+    }
+
+    fun retryReadSettings() {
+        pendingSettings?.let {
+            if (updateSettings { settings -> settings } && mutable.value.reduceMotion) finishAnimation()
+            return
+        }
+        val read = settingsReader ?: return
+        try {
+            val settings = read()
+            settingsReadUnavailable = false
+            mutable.update { it.copy(settings = settings, settingsError = null) }
+            if (settings.reduceMotion) finishAnimation()
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            mutable.update { it.copy(settingsError = "设置读取失败，当前使用默认值。可重试读取。") }
+        }
+    }
+
+    fun refreshTemplates() {
+        templateSubscription?.cancel()
+        mutable.update { it.copy(templatesLoading = true, templateError = null) }
+        templateSubscription = viewModelScope.launch {
+            try {
+                repository.observeTemplates().collect { templates ->
+                    mutable.update { it.copy(templates = templates, templatesLoading = false) }
+                }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                mutable.update { it.copy(templatesLoading = false, templateError = "模板读取失败，请重试载入。") }
+            }
+        }
+    }
+
+    fun createTemplate(name: String): Boolean {
+        val draft = mutable.value.draft
+        return templateOperation("已保存新模板") { repository.createTemplate(name, draft.revision).draft }
+    }
+
+    fun updateTemplate(id: String, revision: Long, name: String, items: List<ChoiceItem>): Boolean =
+        templateOperation("模板已更新；已套用的草稿保持原样") {
+            repository.updateTemplate(id, revision, name, items); null
+        }
+
+    fun deleteTemplate(id: String, revision: Long) {
+        templateOperation("模板已删除；草稿和历史已保留") { repository.deleteTemplate(id, revision); null }
+    }
+
+    fun applyTemplate(id: String, revision: Long) {
+        val current = mutable.value
+        templateOperation("已套用到转盘", openWheel = true) {
+            repository.applyTemplate(id, revision, current.draft.revision)
+        }
+    }
+
+    fun updateSourceTemplate() {
+        val draft = mutable.value.draft
+        templateOperation("已更新原模板") { repository.updateTemplateFromDraft(draft.revision).draft }
+    }
+
+    fun importExampleTemplates() {
+        templateOperation("示例已检查导入，同名模板保持原样") { repository.importExampleTemplates(); null }
+    }
+
+    private fun templateOperation(notice: String, openWheel: Boolean = false, action: suspend () -> DraftState?): Boolean {
+        val current = mutable.value
+        if (!current.editable || current.templatesLoading) return false
+        interactionRevision++
+        val revision = interactionRevision
+        mutable.update { it.copy(templateBusy = true, templateError = null, templateNotice = null) }
+        viewModelScope.launch {
+            try {
+                val draft = action()
+                if (draft != null) {
+                    lastResults[ToolType.WHEEL] = null
+                    savedState.remove<String>("activeDrawId")
+                }
+                mutable.update { it.copy(templateBusy = false,
+                    draft = if (draft != null && draft.revision >= it.draft.revision) draft else it.draft,
+                    result = visibleResult(it.destination), templateNotice = notice,
+                    templateSuccessVersion = it.templateSuccessVersion + 1) }
+                if (openWheel && revision == interactionRevision && mutable.value.destination == Destination.TEMPLATES) {
+                    navigate(Destination.WHEEL)
+                }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                mutable.update { it.copy(templateBusy = false,
+                    templateError = when (error) {
+                        is IllegalArgumentException, is TemplateConflictException,
+                        is TemplateNotFoundException, is MissingTemplateSourceException,
+                        is DraftConflictException -> error.message ?: "请检查模板内容。"
+                        else -> "模板操作未完成，请重试。"
+                    }) }
+            }
+        }
+        return true
     }
 
     fun addCandidate(label: String): Boolean = updateDraft {
@@ -254,7 +403,8 @@ class AppViewModel(
         lastResults[tool] = null
         mutable.update { it.copy(busy = true, result = null, error = null) }
         try {
-            val result = engine.generate(DrawRequest(UUID.randomUUID().toString(), tool, items, diceCount))
+            val result = engine.generate(DrawRequest(UUID.randomUUID().toString(), tool, items, diceCount,
+                sourceTemplate = if (tool == ToolType.WHEEL) mutable.value.draft.sourceTemplate else null))
             pending = result
             savedState["activeDrawId"] = result.request.id
             viewModelScope.launch { persistPending(result) }
@@ -324,13 +474,16 @@ class AppViewModel(
     companion object {
         fun factory(container: AppContainer) = viewModelFactory {
             initializer {
+                val loaded = runCatching { container.settings.read() }
+                val settings = loaded.getOrDefault(AppSettings())
                 AppViewModel(repository = container.repository, engine = container.engine,
                     savedState = createSavedStateHandle(),
-                    initialReduceMotion = container.preferences.getBoolean("reduce_motion", false),
-                    saveMotionPreference = { value -> container.preferences.edit { putBoolean("reduce_motion", value) } },
-                    initialDestination = Destination.entries.find { it.name == container.preferences.getString("last_tool", null) }
+                    initialSettings = settings,
+                    initialSettingsError = if (loaded.isFailure) "设置读取失败，当前使用默认值。可重试读取。" else null,
+                    settingsWriter = container.settings::write, settingsReader = container.settings::read,
+                    initialDestination = Destination.entries.find { settings.restoreLastTool && it.tool != null && it.name == settings.lastTool }
                         ?: Destination.WHEEL,
-                    saveDestinationPreference = { route -> container.preferences.edit { putString("last_tool", route.name) } })
+                )
             }
         }
     }

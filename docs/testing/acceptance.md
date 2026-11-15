@@ -1,6 +1,6 @@
 # 随选：验收矩阵与关键用例
 
-> v1.2。以下是完整验收规格，并非全部通过的声明。框架阶段的结果见[框架验证](framework-results.md)，五工具阶段见[工具验证](tools-results.md)；未覆盖的条件仍须执行。需求见[需求文档](../requirements.md)，语义契约见[架构](../architecture.md)。
+> v1.3。以下是完整验收规格，并非全部通过的声明。历史阶段见[框架验证](framework-results.md)、[五工具验证](tools-results.md)，0.3.0 见[模板与设置验证](templates-settings-results.md)；未覆盖的条件仍须执行。需求见[需求文档](../requirements.md)，语义契约见[架构](../architecture.md)。
 
 ## 1. 验证层次与证据
 

@@ -15,10 +15,14 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -37,10 +41,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -78,26 +84,51 @@ fun WheelScreen(
     spin: () -> Unit,
     retry: () -> Unit,
     animationFinished: (String?) -> Unit,
+    openTemplates: () -> Unit = {},
+    dirtyChanged: (Boolean) -> Unit = {},
 ) {
     var input by rememberSaveable { mutableStateOf("") }
-    var pendingInput by remember { mutableStateOf<String?>(null) }
-    var editing by remember { mutableStateOf<ChoiceItem?>(null) }
+    var pendingInput by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingInputRevision by rememberSaveable { mutableStateOf(-1L) }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var originalEditText by rememberSaveable { mutableStateOf("") }
     var editText by rememberSaveable { mutableStateOf("") }
-    var deleting by remember { mutableStateOf<ChoiceItem?>(null) }
+    var pendingEditText by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingEditRevision by rememberSaveable { mutableStateOf(-1L) }
+    var confirmDiscardEdit by rememberSaveable { mutableStateOf(false) }
+    var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var deletingLabel by rememberSaveable { mutableStateOf("") }
+    var pendingDeleteRevision by rememberSaveable { mutableStateOf(-1L) }
+    val onDirtyChanged by rememberUpdatedState(dirtyChanged)
+    val dirty = input.isNotEmpty() || (editingId != null && editText != originalEditText)
+    LaunchedEffect(dirty) { onDirtyChanged(dirty) }
+    DisposableEffect(Unit) { onDispose { onDirtyChanged(false) } }
     val rotation = remember { Animatable(0f) }
     val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
     // Leave the result card visible above the fixed action on short displays.
     val wheelSize = (windowHeight * if (windowHeight < 700.dp) 0.21f else 0.27f).coerceIn(130.dp, 240.dp)
     val wheelItems = if (state.animating) state.result?.request?.items ?: state.draft.items else state.draft.items
-    LaunchedEffect(state.draft.revision) {
-        pendingInput?.let { value ->
-            if (state.draft.items.any { it.label == value.trim() }) {
-                if (input == value) input = ""
-                pendingInput = null
+    LaunchedEffect(state.draft.revision, state.savingDraft) {
+        if (!state.savingDraft) {
+            pendingInput?.let { value ->
+                if (state.draft.revision > pendingInputRevision && state.draft.items.any { it.label == value.trim() }) {
+                    if (input == value) input = ""
+                    pendingInput = null
+                    pendingInputRevision = -1L
+                }
             }
-        }
-        editing?.let { item ->
-            if (state.draft.items.any { it.id == item.id && it.label == editText.trim() }) editing = null
+            pendingEditText?.let { value ->
+                if (state.draft.revision > pendingEditRevision && state.draft.items.any { it.id == editingId && it.label == value.trim() }) {
+                    editingId = null
+                    pendingEditText = null
+                    pendingEditRevision = -1L
+                }
+            }
+            if (deletingId != null && pendingDeleteRevision >= 0 && state.draft.revision > pendingDeleteRevision &&
+                state.draft.items.none { it.id == deletingId }) {
+                deletingId = null
+                pendingDeleteRevision = -1L
+            }
         }
     }
     LaunchedEffect(state.result?.request?.id, state.animating) {
@@ -112,11 +143,18 @@ fun WheelScreen(
         } else if (result == null) rotation.snapTo(0f)
     }
     fun submit() {
-        if (add(input)) pendingInput = input
+        if (state.editable && input.isNotBlank() && add(input)) {
+            pendingInput = input
+            pendingInputRevision = state.draft.revision
+        }
     }
-    Column(Modifier.fillMaxSize()) {
+    fun closeEditor() {
+        if (editText != originalEditText) confirmDiscardEdit = true
+        else { editingId = null; pendingEditText = null; pendingEditRevision = -1L }
+    }
+    Column(Modifier.fillMaxSize().imePadding()) {
     LazyColumn(
-        modifier = Modifier.weight(1f),
+        modifier = Modifier.weight(1f).testTag("wheelList"),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -159,6 +197,19 @@ fun WheelScreen(
             }
         } }
         item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                state.draft.sourceTemplate?.let { source ->
+                    Text("草稿来源：${source.name} · v${source.revision}", style = MaterialTheme.typography.labelLarge)
+                    Text("修改选项只改变草稿；到模板页明确更新来源或另存。",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(onClick = openTemplates, enabled = state.editable,
+                    modifier = Modifier.testTag("wheelTemplates")) {
+                    Text(if (state.draft.sourceTemplate == null) "保存为模板 / 选择模板" else "管理来源模板 / 另存")
+                }
+            }
+        }
+        item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("我的选项", style = MaterialTheme.typography.titleLarge)
@@ -169,6 +220,12 @@ fun WheelScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(value = input, onValueChange = { input = it }, label = { Text("添加一个选项") },
                     singleLine = true, enabled = state.editable, modifier = Modifier.weight(1f).testTag("candidateInput"),
+                    trailingIcon = {
+                        if (input.isNotEmpty()) IconButton(onClick = { input = ""; pendingInput = null; pendingInputRevision = -1L },
+                            enabled = state.editable, modifier = Modifier.testTag("clearCandidateInput")) {
+                            Icon(Icons.Outlined.Close, "清空未保存输入")
+                        }
+                    },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submit() }))
                 IconButton(onClick = { submit() }, enabled = state.editable && input.isNotBlank(),
@@ -187,36 +244,52 @@ fun WheelScreen(
             Card(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(item.label, Modifier.weight(1f).padding(vertical = 12.dp))
-                    IconButton(onClick = { editing = item; editText = item.label }, enabled = state.editable) {
+                    IconButton(onClick = {
+                        editingId = item.id; originalEditText = item.label; editText = item.label
+                        pendingEditText = null; pendingEditRevision = -1L
+                    }, enabled = state.editable) {
                         Icon(Icons.Outlined.Edit, contentDescription = "编辑 ${item.label}")
                     }
-                    IconButton(onClick = { deleting = item }, enabled = state.editable) {
+                    IconButton(onClick = { deletingId = item.id; deletingLabel = item.label; pendingDeleteRevision = -1L }, enabled = state.editable) {
                         Icon(Icons.Outlined.Close, contentDescription = "删除 ${item.label}")
                     }
                 }
             }
         }
     }
-    Button(onClick = spin, enabled = state.editable && state.draft.items.isNotEmpty(),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).height(52.dp).testTag("spinButton")) {
-        Text(if (state.animating) "正在转动" else if (state.busy) "正在保存" else "帮我选一个",
+    Button(onClick = spin, enabled = state.editable && state.draft.items.isNotEmpty() && !dirty,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).heightIn(min = 52.dp).testTag("spinButton")) {
+        Text(if (state.animating) "正在转动" else if (state.busy) "正在保存" else if (dirty) "先保存或清空输入" else "帮我选一个",
             style = MaterialTheme.typography.titleMedium)
     }
     }
-    editing?.let { item ->
-        AlertDialog(onDismissRequest = { if (!state.savingDraft) editing = null }, title = { Text("编辑选项") },
-            text = { Column {
+    editingId?.let { id ->
+        val exists = state.draft.items.any { it.id == id }
+        AlertDialog(onDismissRequest = { if (!state.savingDraft) closeEditor() }, title = { Text("编辑选项") },
+            text = { Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                 OutlinedTextField(value = editText, onValueChange = { editText = it }, singleLine = true,
-                    enabled = !state.savingDraft, label = { Text("选项名称") })
+                    enabled = !state.savingDraft, label = { Text("选项名称") }, modifier = Modifier.testTag("editCandidateInput"))
+                if (!exists) Text("原选项已不存在，请保留文本或取消。", color = MaterialTheme.colorScheme.error)
                 state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             } },
-            confirmButton = { TextButton(onClick = { edit(item.id, editText) }, enabled = state.editable) { Text("保存") } },
-            dismissButton = { TextButton(onClick = { editing = null }, enabled = !state.savingDraft) { Text("取消") } })
+            confirmButton = { TextButton(onClick = {
+                if (edit(id, editText)) { pendingEditText = editText; pendingEditRevision = state.draft.revision }
+            }, enabled = state.editable && exists, modifier = Modifier.testTag("saveCandidateEdit")) { Text("保存") } },
+            dismissButton = { TextButton(onClick = { closeEditor() }, enabled = !state.savingDraft) { Text("取消") } })
     }
-    deleting?.let { item ->
-        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("删除这个选项？") }, text = { Text(item.label) },
-            confirmButton = { TextButton(onClick = { remove(item.id); deleting = null }, enabled = state.editable) { Text("删除") } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } })
+    if (confirmDiscardEdit) AlertDialog(onDismissRequest = { confirmDiscardEdit = false }, title = { Text("放弃选项修改？") },
+        text = { Text("未保存的修改会被放弃，原选项不会改变。") },
+        confirmButton = { TextButton(onClick = {
+            confirmDiscardEdit = false; editingId = null; pendingEditText = null; pendingEditRevision = -1L
+        }, modifier = Modifier.testTag("discardCandidateChanges")) { Text("放弃修改") } },
+        dismissButton = { TextButton(onClick = { confirmDiscardEdit = false }) { Text("继续编辑") } })
+    deletingId?.let { id ->
+        AlertDialog(onDismissRequest = { if (!state.savingDraft) deletingId = null }, title = { Text("删除这个选项？") },
+            text = { Column { Text(deletingLabel); state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) } } },
+            confirmButton = { TextButton(onClick = { pendingDeleteRevision = state.draft.revision; remove(id) }, enabled = state.editable) {
+                Text(if (state.savingDraft) "正在删除…" else "删除")
+            } },
+            dismissButton = { TextButton(onClick = { deletingId = null }, enabled = !state.savingDraft) { Text("取消") } })
     }
 }
 

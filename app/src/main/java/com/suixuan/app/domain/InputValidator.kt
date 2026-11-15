@@ -9,6 +9,16 @@ object InputValidator {
     const val MAX_WHEEL_LABEL_CODE_POINTS = 30
     const val MAX_MAGIC_ANSWERS = 30
     const val MAX_MAGIC_LABEL_CODE_POINTS = 80
+    const val MAX_TEMPLATE_NAME_CODE_POINTS = 30
+
+    fun templateName(name: String): String {
+        val normalized = normalizedLabel(name)
+        require(normalized.isNotEmpty()) { "模板名称不能为空。" }
+        require(normalized.codePointCount(0, normalized.length) <= MAX_TEMPLATE_NAME_CODE_POINTS) {
+            "模板名称最多 $MAX_TEMPLATE_NAME_CODE_POINTS 个字符。"
+        }
+        return normalized
+    }
 
     fun wheelItems(items: List<ChoiceItem>, allowEmpty: Boolean = false): List<ChoiceItem> =
         validatedItems(items, MAX_WHEEL_ITEMS, MAX_WHEEL_LABEL_CODE_POINTS, allowEmpty)

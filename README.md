@@ -2,11 +2,11 @@
 
 [![Android framework checks](https://github.com/zeroeclipse00/suixuan-randomix/actions/workflows/android.yml/badge.svg)](https://github.com/zeroeclipse00/suixuan-randomix/actions/workflows/android.yml)
 
-基于 AppForge `RandomixDecisionMaker` 选题设计的离线随机决策工具箱，包含转盘、硬币、骰子、灵感球、字母抽取和历史记录；情境模板与其他增强功能仍在后续范围中。
+基于 AppForge `RandomixDecisionMaker` 选题设计的离线随机决策工具箱，包含转盘、硬币、骰子、灵感球、字母抽取、情境模板、历史记录和本地偏好设置。
 
-**当前为 0.2.0 五工具可运行基线：转盘、硬币、1—3 个骰子、默认/自定义答案灵感球和 A—Z 字母共用保存恢复流程。39 个 JVM 与 19 个 API 35 设备测试全部通过，lint 为 0 错误；已验证旧版数据升级保留。模板与完整设置仍待后续，不代表完整实验已验收。**
+**当前为 0.3.0 开发基线：五工具之上已接入版本化模板的创建、套用、编辑、更新来源与另存，以及浅色/深色/跟随系统、减少动画和恢复上次工具。55 项 JVM、45 项设备测试及构建通过，lint 零错误；真实 v2→v3 升级保留数据已验证。仍需扩展设备矩阵、历史分页和最终课程交付，不代表完整实验已验收。**
 
-字母入口位于转盘首页右上角的 **A—Z**，同一位置可切回转盘；未实现的模板入口暂不展示。
+字母入口位于转盘首页右上角的 **A—Z**，同一位置可切回转盘。模板和设置从顶栏图标进入；转盘也提供模板入口。输入尚未保存时，切页或退出会先提示确认。
 
 ## 文档导航
 
@@ -19,9 +19,10 @@
 | [UI 与交互](docs/ui-design.md) | 页面、导航、视觉和异常状态 |
 | [实施阶段](docs/implementation.md) | 按依赖组织工作，不设时间任务表 |
 | [开发环境搭建](docs/development-environment.md) | 组员从干净克隆配置 JDK/SDK、构建、测试与设备排查 |
-| [功能与框架交接](docs/handoff.md) | 0.2.0 实现边界、共享接口、继续任务与接手步骤 |
+| [功能与框架交接](docs/handoff.md) | 0.3.0 模板与设置边界、共享接口、继续任务与接手步骤 |
 | [框架验证结果](docs/testing/framework-results.md) | 已验证框架基线与限制；新增功能回归结果另据实际记录更新 |
 | [五工具验证结果](docs/testing/tools-results.md) | 0.2.0 测试、迁移、小屏交互、实际问题与限制 |
+| [模板与设置验证](docs/testing/templates-settings-results.md) | 0.3.0 模板/设置、100 项测试、升级与实际问题 |
 | [测试与验收](docs/testing/acceptance.md) | 需求对应测试、关键场景与通过条件 |
 | [公开过程记录](docs/process/README.md) | 已完成工作、Token 口径与隐私边界 |
 

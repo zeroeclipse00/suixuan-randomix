@@ -71,6 +71,9 @@ fun HistoryScreen(history: List<StoredDraw>, canClear: Boolean, clear: () -> Uni
                         Text("${record.result.request.tool.displayName()} · ${formatter.format(Instant.ofEpochMilli(record.committedAtMillis))}",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(summary(record), style = MaterialTheme.typography.bodyMedium)
+                        record.result.request.sourceTemplate?.let {
+                            Text("来源：${it.name} · 版本 ${it.revision}", style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
             }
@@ -84,6 +87,9 @@ fun HistoryScreen(history: List<StoredDraw>, canClear: Boolean, clear: () -> Uni
         AlertDialog(onDismissRequest = { detail = null }, title = { Text(record.result.displayText) },
             text = { Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                 Text(details(record))
+                record.result.request.sourceTemplate?.let {
+                    Text("\n来源模板：${it.name}\n当时版本：${it.revision}\n来源后续修改或删除不会改变这条记录。")
+                }
             } },
             confirmButton = { TextButton(onClick = { detail = null }) { Text("关闭") } })
     }

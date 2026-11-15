@@ -141,7 +141,7 @@ class ToolConfigurationRepositoryTest {
             assertEquals(ToolConfiguration(), migrated.observeToolConfiguration().first())
             assertEquals(DraftState(7, oldItems), migrated.observeDraft().first())
             assertEquals(StoredDraw(42, oldResult, 321), migrated.find("legacy-draw"))
-            assertEquals(2, opened.openHelper.readableDatabase.version)
+            assertEquals(3, opened.openHelper.readableDatabase.version)
 
             val saved = migrated.saveToolConfiguration(0, 3, true, answers("新答案"))
             assertEquals(1L, saved.revision)

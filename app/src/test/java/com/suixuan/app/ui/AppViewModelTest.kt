@@ -8,6 +8,8 @@ import com.suixuan.app.data.DraftState
 import com.suixuan.app.data.StoredDraw
 import com.suixuan.app.data.ToolConfiguration
 import com.suixuan.app.data.ToolConfigurationConflictException
+import com.suixuan.app.data.DecisionTemplate
+import com.suixuan.app.data.TemplateDraftResult
 import com.suixuan.app.domain.ChoiceItem
 import com.suixuan.app.domain.DefaultAnswers
 import com.suixuan.app.domain.DrawEngine
@@ -661,6 +663,13 @@ class AppViewModelTest {
             emitAll(history)
         }
         override fun observeToolConfiguration(): Flow<ToolConfiguration> = configuration
+        override fun observeTemplates(): Flow<List<DecisionTemplate>> = MutableStateFlow(emptyList())
+        override suspend fun createTemplate(name: String, expectedDraftRevision: Long): TemplateDraftResult = error("Unused in these draw tests")
+        override suspend fun updateTemplate(id: String, expectedRevision: Long, name: String, items: List<ChoiceItem>): DecisionTemplate = error("Unused in these draw tests")
+        override suspend fun deleteTemplate(id: String, expectedRevision: Long) { error("Unused in these draw tests") }
+        override suspend fun applyTemplate(id: String, expectedTemplateRevision: Long, expectedDraftRevision: Long): DraftState = error("Unused in these draw tests")
+        override suspend fun updateTemplateFromDraft(expectedDraftRevision: Long): TemplateDraftResult = error("Unused in these draw tests")
+        override suspend fun importExampleTemplates(): Int = error("Unused in these draw tests")
 
         override suspend fun saveDraft(expectedRevision: Long, items: List<ChoiceItem>): DraftState {
             if (draft.value.revision != expectedRevision) throw DraftConflictException()
