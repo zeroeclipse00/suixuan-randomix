@@ -194,3 +194,5 @@ adb shell am start -n com.suixuan.app/.MainActivity
 - [ ] 公布结果前删除日志里的本机路径、身份和代理；`local.properties`、缓存、密钥仍被忽略。
 
 实际用例和完整完成条件见[验收矩阵](testing/acceptance.md)。环境搭好只说明开发入口可复用，不等于整项课程实验已经完成。
+
+0.4.0 已执行的[干净检出复现](testing/reproduction-check.md)记录了固定提交、未复制的文件、缓存复用范围与真实结果。组员应在自己的环境执行，而不是复制作者的 `.local-tools`。需要检查压缩记录工具时按[可选依赖说明](process/compressed-sessions.md)安装固定依赖，并运行合成测试；克隆仓库不会取得作者的私有记录。
