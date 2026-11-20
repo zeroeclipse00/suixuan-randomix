@@ -14,13 +14,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,61 +42,127 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun HistoryScreen(history: List<StoredDraw>, canClear: Boolean, clear: () -> Unit) {
-    var confirmClear by remember { mutableStateOf(false) }
+fun HistoryScreen(
+    state: HistoryUiState,
+    canClear: Boolean,
+    clear: () -> Unit,
+    selectFilter: (ToolType?) -> Unit,
+    loadMore: () -> Unit,
+    retry: () -> Unit,
+) {
+    var confirmClear by rememberSaveable { mutableStateOf(false) }
     var detail by remember { mutableStateOf<StoredDraw?>(null) }
-    var filter by rememberSaveable { mutableStateOf("ALL") }
-    val displayed = history.filter { filter == "ALL" || it.result.request.tool.name == filter }
+    val listState = rememberLazyListState()
     val formatter = remember { DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(ZoneId.systemDefault()) }
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column {
+    LaunchedEffect(state.filter) {
+        detail = null
+        listState.scrollToItem(0)
+    }
+    LaunchedEffect(state.totalCount, state.loading) {
+        if (!state.loading && state.totalCount == 0) detail = null
+    }
+    // The header scrolls together with the rows, so large fonts or landscape never
+    // consume all of the available height before the list can be reached.
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().testTag("historyList"), state = listState,
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(key = "historyHeader") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("选择的足迹", style = MaterialTheme.typography.headlineMedium)
-                Text("${history.size} 条已保存记录", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("${state.totalCount} 条已保存记录", Modifier.weight(1f).testTag("historyTotalCount"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { confirmClear = true }, enabled = canClear && state.totalCount > 0,
+                        modifier = Modifier.testTag("historyClear")) { Text("清空") }
+                }
+                Text("${state.filter?.displayName() ?: "全部工具"} · 当前筛选 ${state.filteredCount} 条",
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("historyFilterCount"))
+                Text("已加载 ${state.items.size} / ${state.filteredCount} 条",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("historyLoadedCount"))
             }
-            TextButton(onClick = { confirmClear = true }, enabled = canClear && history.isNotEmpty()) { Text("清空") }
         }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = filter == "ALL", onClick = { filter = "ALL" }, label = { Text("全部") },
-                modifier = Modifier.testTag("historyFilterAll"))
-            ToolType.entries.forEach { tool ->
-                FilterChip(selected = filter == tool.name, onClick = { filter = tool.name },
-                    label = { Text(tool.displayName()) }, modifier = Modifier.testTag("historyFilter${tool.name}"))
+        item(key = "historyFilters") {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = state.filter == null, onClick = { selectFilter(null) }, label = { Text("全部") },
+                    modifier = Modifier.testTag("historyFilterAll"))
+                ToolType.entries.forEach { tool ->
+                    FilterChip(selected = state.filter == tool, onClick = { selectFilter(tool) },
+                        label = { Text(tool.displayName()) }, modifier = Modifier.testTag("historyFilter${tool.name}"))
+                }
             }
         }
-        if (displayed.isEmpty()) {
-            Text(if (history.isEmpty()) "还没有记录。完成一次选择后，它会出现在这里。" else "这类工具还没有记录。",
-                Modifier.padding(vertical = 32.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (state.loading) item(key = "historyLoading") {
+            Column(Modifier.testTag("historyLoading"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("正在读取历史…", style = MaterialTheme.typography.bodyMedium)
+            }
         }
-        LazyColumn(contentPadding = PaddingValues(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(displayed, key = { it.result.request.id }) { record ->
-                Card(Modifier.fillMaxWidth().clickable { detail = record }) {
-                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(record.result.displayText, style = MaterialTheme.typography.titleLarge)
-                        Text("${record.result.request.tool.displayName()} · ${formatter.format(Instant.ofEpochMilli(record.committedAtMillis))}",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(summary(record), style = MaterialTheme.typography.bodyMedium)
-                        record.result.request.sourceTemplate?.let {
-                            Text("来源：${it.name} · 版本 ${it.revision}", style = MaterialTheme.typography.bodySmall)
-                        }
+        if (!state.loading && state.items.isEmpty() && state.error == null) item(key = "historyEmpty") {
+            Text(when {
+                state.totalCount == 0 -> "还没有记录。完成一次选择后，它会出现在这里。"
+                state.filteredCount == 0 -> "这类工具还没有记录。"
+                else -> "暂时没有可显示的记录，请重新读取。"
+            }, Modifier.padding(vertical = 24.dp).testTag("historyEmpty"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        items(state.items, key = { "draw:${it.result.request.id}" }) { record ->
+            Card(Modifier.fillMaxWidth().clickable { detail = record }.testTag("historyItem_${record.result.request.id}")) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(record.result.displayText, style = MaterialTheme.typography.titleLarge)
+                    Text("${record.result.request.tool.displayName()} · ${formatter.format(Instant.ofEpochMilli(record.committedAtMillis))}",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(summary(record), style = MaterialTheme.typography.bodyMedium)
+                    record.result.request.sourceTemplate?.let {
+                        Text("来源：${it.name} · 版本 ${it.revision}", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
         }
+        state.error?.let { message -> item(key = "historyError") {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                modifier = Modifier.fillMaxWidth().testTag("historyError")) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(message, color = MaterialTheme.colorScheme.onErrorContainer)
+                    Text("已加载的记录会保留，可以重试读取。", style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = retry, enabled = !state.loading && !state.loadingMore,
+                        modifier = Modifier.testTag("historyRetry")) { Text("重试加载") }
+                }
+            }
+        } }
+        if (state.loadingMore) item(key = "historyLoadingMore") {
+            Column(Modifier.testTag("historyLoadingMore"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("正在加载更多…", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        if (!state.loading && state.nextCursor != null && state.error == null) item(key = "historyMore") {
+            Button(onClick = loadMore, enabled = !state.loadingMore,
+                modifier = Modifier.fillMaxWidth().testTag("historyLoadMore")) {
+                Text(if (state.loadingMore) "正在加载…" else "加载更多")
+            }
+        }
+        if (!state.loading && !state.loadingMore && state.nextCursor == null && state.error == null && state.items.isNotEmpty()) {
+            item(key = "historyEnd") { Text("已经到底了", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("historyEnd")) }
+        }
     }
     if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
-        title = { Text("清空全部历史记录？") }, text = { Text("所有工具的历史将被删除，候选项和工具配置会保留。") },
-        confirmButton = { TextButton(onClick = { clear(); confirmClear = false }, enabled = canClear) { Text("清空") } },
+        title = { Text("清空全部历史记录？") },
+        text = { Text("将删除所有工具的 ${state.totalCount} 条历史，包含当前筛选以外的记录。候选、模板和工具配置会保留。") },
+        confirmButton = { TextButton(onClick = { clear(); confirmClear = false; detail = null }, enabled = canClear,
+            modifier = Modifier.testTag("historyConfirmClear")) { Text("清空") } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("取消") } })
     detail?.let { record ->
         AlertDialog(onDismissRequest = { detail = null }, title = { Text(record.result.displayText) },
-            text = { Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+            text = { Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()).testTag("historyDetails")) {
                 Text(details(record))
                 record.result.request.sourceTemplate?.let {
                     Text("\n来源模板：${it.name}\n当时版本：${it.revision}\n来源后续修改或删除不会改变这条记录。")
                 }
             } },
-            confirmButton = { TextButton(onClick = { detail = null }) { Text("关闭") } })
+            confirmButton = { TextButton(onClick = { detail = null }, modifier = Modifier.testTag("historyCloseDetails")) { Text("关闭") } })
     }
 }
 

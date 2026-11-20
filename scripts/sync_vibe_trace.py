@@ -1,6 +1,7 @@
 """Export visible project dialogue and observed token usage from read-only Codex logs.
 
-Only files marked generated under docs/vibe-coding are replaced. No packages needed.
+Only generated files under docs/vibe-coding are replaced. Raw JSONL needs only
+the standard library; Zstandard sources may need the optional pinned fallback.
 """
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "vibe-coding"
@@ -19,9 +21,49 @@ TOKEN_FIELDS = (
 TZ = timezone(timedelta(hours=8))
 
 
+def load_zstd():
+    """Use Python 3.14's optional stdlib backend, then the pinned fallback."""
+    try:
+        from compression import zstd
+        return zstd
+    except ImportError:
+        pass
+    try:
+        import zstandard
+        return zstandard
+    except ImportError:
+        local_dependencies = ROOT / ".local-tools" / "python-deps"
+        if local_dependencies.is_dir() and str(local_dependencies) not in sys.path:
+            sys.path.insert(0, str(local_dependencies))
+        try:
+            import zstandard
+            return zstandard
+        except ImportError as error:
+            raise SystemExit(
+                "Compressed session logs require compression.zstd (Python 3.14+) or zstandard. "
+                "Existing exports were not replaced. Install the optional fallback with: "
+                "python -m pip install --target .local-tools/python-deps -r scripts/trace-requirements.txt"
+            ) from error
+
+
+def open_session(path):
+    if path.name.endswith(".jsonl.zst"):
+        return load_zstd().open(path, "rt", encoding="utf-8-sig")
+    return path.open(encoding="utf-8-sig")
+
+
+def session_files(sessions_dir):
+    roots = [sessions_dir]
+    archive = sessions_dir.parent / "archived_sessions"
+    if sessions_dir.name == "sessions" and archive.is_dir():
+        roots.append(archive)
+    paths = {p for root in roots for pattern in ("*.jsonl", "*.jsonl.zst") for p in root.rglob(pattern)}
+    return sorted(paths, key=lambda p: (p.name.removesuffix(".zst"), p.name.endswith(".zst"), str(p)))
+
+
 def read_rows(path):
     rows = []
-    with path.open(encoding="utf-8") as stream:
+    with open_session(path) as stream:
         for number, line in enumerate(stream, 1):
             try:
                 item = json.loads(line)
@@ -35,7 +77,7 @@ def read_rows(path):
 def first_meta(path):
     """Read metadata only when deciding whether a session belongs to this project."""
     try:
-        with path.open(encoding="utf-8") as stream:
+        with open_session(path) as stream:
             line = stream.readline()
         item = json.loads(line)
         return item.get("payload", {}) if item.get("type") == "session_meta" else {}
@@ -152,31 +194,51 @@ def parse_session(path, own_id, allowed_root_turns, boundary_line=None):
 
 def collect(registry, sessions_dir):
     root_id = registry["root_thread_id"]
-    candidates = list(sessions_dir.rglob(f"*{root_id}.jsonl"))
-    if len(candidates) != 1:
-        raise SystemExit(f"Expected one source log for {root_id}; found {len(candidates)}. Use --sessions-dir.")
-    source = candidates[0]
-    root_rows = read_rows(source)
+    paths = session_files(sessions_dir)
+    candidates = [p for p in paths if p.name.endswith((f"{root_id}.jsonl", f"{root_id}.jsonl.zst"))]
+    if not candidates:
+        raise SystemExit(f"No source log found for {root_id}. Existing exports were not replaced; use --sessions-dir.")
     marker = registry["tracking_start"]["user_message_prefix"]
-    boundary = next((line for line, d in root_rows if d.get("type") == "response_item"
-                     and d.get("payload", {}).get("role") == "user"
-                     and text_of(d["payload"]).startswith(marker)), None)
-    if boundary is None:
-        raise SystemExit("Tracking boundary user message was not found; refusing to include older usage.")
-    allowed = {
-        d.get("payload", {}).get("root_turn_id", d.get("payload", {}).get("turn_id"))
-        for line, d in root_rows if line >= boundary and d.get("type") == "turn_context"
-    }
+    parts = []
+    allowed = set()
+    for source in candidates:
+        root_rows = read_rows(source)
+        boundary = next((line for line, d in root_rows if d.get("type") == "response_item"
+                         and d.get("payload", {}).get("role") == "user"
+                         and text_of(d["payload"]).startswith(marker)), None)
+        if boundary is None:
+            raise SystemExit("Tracking boundary user message was not found; existing exports were not replaced.")
+        parts.append((source, boundary))
+        allowed.update(
+            d.get("payload", {}).get("root_turn_id", d.get("payload", {}).get("turn_id"))
+            for line, d in root_rows if line >= boundary and d.get("type") == "turn_context"
+        )
     allowed.add(registry["tracking_start"]["root_turn_id"])
-    messages, usages, completed, tools, contexts = parse_session(source, root_id, allowed, boundary)
-    sources = [{"file": source.name, "thread_id": root_id, "kind": "root"}]
+    messages, usages, completed, tools, contexts, sources = [], [], set(), [], {}, []
+
+    def add_source(path, identity, kind, agent_path=None):
+        existing = next((s for s in sources if s["thread_id"] == identity), None)
+        if existing is not None:
+            if path.name != existing["file"]:
+                existing.setdefault("alternate_files", []).append(path.name)
+            return
+        entry = {"file": path.name, "thread_id": identity, "kind": kind}
+        if agent_path:
+            entry["agent_path"] = agent_path
+        sources.append(entry)
+
+    for source, boundary in parts:
+        result = parse_session(source, root_id, allowed, boundary)
+        messages.extend(result[0]); usages.extend(result[1]); completed.update(result[2])
+        tools.extend(result[3]); contexts.update(result[4])
+        add_source(source, root_id, "root")
     # Read only first-line metadata to identify descendants. Unrelated transcripts
     # are never loaded. An old agent may be reused in a newly tracked root turn,
     # so creation time is not a valid exclusion criterion.
     related = {root_id}
     pending = []
-    for path in sessions_dir.rglob("*.jsonl"):
-        if path == source:
+    for path in paths:
+        if path in candidates:
             continue
         meta = first_meta(path)
         origin = meta.get("source")
@@ -190,7 +252,7 @@ def collect(registry, sessions_dir):
             if parent not in related:
                 continue
             identity = meta.get("id")
-            if not identity or identity in related:
+            if not identity:
                 pending.remove((path, meta, parent))
                 continue
             # Traverse confirmed lineage even when an intermediate parent has
@@ -204,18 +266,37 @@ def collect(registry, sessions_dir):
                 completed.update(child_done)
                 tools.extend(child_tools)
                 contexts.update(child_contexts)
-                sources.append({"file": path.name, "thread_id": identity,
-                                "kind": "subagent", "agent_path": meta.get("agent_path")})
+                add_source(path, identity, "subagent", meta.get("agent_path"))
             pending.remove((path, meta, parent))
             progress = True
         if not progress:
             break
     # Responses can be replayed in logs. Keep the latest observation per response.
+    def newer_observation(row, previous):
+        if previous is None:
+            return True
+        if row.get("timestamp", "") != previous.get("timestamp", ""):
+            return row.get("timestamp", "") > previous.get("timestamp", "")
+        return previous["source_file"].endswith(".zst") and not row["source_file"].endswith(".zst")
+
     unique = {}
     for row in usages:
         key = (row["thread_id"], row.get("response_id") or (row["source_file"], row["source_line"]))
-        unique[key] = row
+        if newer_observation(row, unique.get(key)):
+            unique[key] = row
     usages = sorted(unique.values(), key=lambda row: (row.get("timestamp", ""), row["thread_id"]))
+    unique_messages = {}
+    for row in messages:
+        key = (row["thread_id"], row["turn_id"], row["timestamp"], row["role"], row["channel"], row["text"])
+        if newer_observation(row, unique_messages.get(key)):
+            unique_messages[key] = row
+    messages = list(unique_messages.values())
+    unique_tools = {}
+    for row in tools:
+        key = (row["thread_id"], row["call_id"])
+        if newer_observation(row, unique_tools.get(key)):
+            unique_tools[key] = row
+    tools = list(unique_tools.values())
     messages.sort(key=lambda row: (row.get("timestamp", ""), row["thread_id"] != root_id,
                                    row["thread_id"], row["source_line"]))
     for row in usages:
@@ -227,6 +308,16 @@ def collect(registry, sessions_dir):
 
 def write_outputs(registry, result):
     messages, usages, completed, tools, sources, contexts = result
+    previous = OUT / "usage.jsonl"
+    if previous.exists():
+        known = {(r["thread_id"], r.get("response_id") or (r["source_file"], r["source_line"]))
+                 for r in (json.loads(line) for line in previous.read_text(encoding="utf-8").splitlines() if line.strip())}
+        found = {(r["thread_id"], r.get("response_id") or (r["source_file"], r["source_line"])) for r in usages}
+        if known - found:
+            raise SystemExit(
+                f"Refusing to replace the ledger: {len(known - found)} previously observed responses are missing. "
+                "Restore access to the source logs or investigate the coverage gap; existing exports were preserved."
+            )
     OUT.mkdir(parents=True, exist_ok=True)
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     last = max((r["timestamp"] for r in usages if r.get("timestamp")), default=None)

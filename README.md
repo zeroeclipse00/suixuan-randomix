@@ -4,9 +4,11 @@
 
 基于 AppForge `RandomixDecisionMaker` 选题设计的离线随机决策工具箱，包含转盘、硬币、骰子、灵感球、字母抽取、情境模板、历史记录和本地偏好设置。
 
-**当前为 0.3.0 开发基线：五工具之上已接入版本化模板的创建、套用、编辑、更新来源与另存，以及浅色/深色/跟随系统、减少动画和恢复上次工具。55 项 JVM、45 项设备测试及构建通过，lint 零错误；真实 v2→v3 升级保留数据已验证。仍需扩展设备矩阵、历史分页和最终课程交付，不代表完整实验已验收。**
+**当前为 0.4.0 开发基线：五工具、模板与完整设置之上，已完成每页 30 条的历史 SQL 分页、数据库筛选、失败重试及有界启动恢复。本轮 69 项 JVM 和 6 项记录脚本测试已通过，真实 0.3→0.4 升级样本的原数据保留与工具列回填已验证；API 35 与 API 26 各 60 项设备测试全部通过，lint 零错误。独立复现、仍未覆盖的矩阵与最终课程交付继续推进，不代表完整实验已验收。**
 
 字母入口位于转盘首页右上角的 **A—Z**，同一位置可切回转盘。模板和设置从顶栏图标进入；转盘也提供模板入口。输入尚未保存时，切页或退出会先提示确认。
+
+历史页分别显示全库总数、筛选数量与已加载数，点击“加载更多”读取下一页。筛选和游标由数据库查询驱动；新增、清空或容量裁剪使概览变化时重新载入首屏，保留筛选，不混合两次历史窗口。
 
 ## 文档导航
 
@@ -19,10 +21,12 @@
 | [UI 与交互](docs/ui-design.md) | 页面、导航、视觉和异常状态 |
 | [实施阶段](docs/implementation.md) | 按依赖组织工作，不设时间任务表 |
 | [开发环境搭建](docs/development-environment.md) | 组员从干净克隆配置 JDK/SDK、构建、测试与设备排查 |
-| [功能与框架交接](docs/handoff.md) | 0.3.0 模板与设置边界、共享接口、继续任务与接手步骤 |
+| [功能与框架交接](docs/handoff.md) | 0.4.0 分页、恢复与迁移边界、共享接口及接手步骤 |
 | [框架验证结果](docs/testing/framework-results.md) | 已验证框架基线与限制；新增功能回归结果另据实际记录更新 |
 | [五工具验证结果](docs/testing/tools-results.md) | 0.2.0 测试、迁移、小屏交互、实际问题与限制 |
 | [模板与设置验证](docs/testing/templates-settings-results.md) | 0.3.0 模板/设置、100 项测试、升级与实际问题 |
+| [历史分页验证](docs/testing/pagination-validation.md) | 0.4.0 SQL 分页、启动恢复、升级和实际矩阵结果 |
+| [验收状态](docs/testing/acceptance-status.md) | 已覆盖条件、证据与剩余验收范围 |
 | [测试与验收](docs/testing/acceptance.md) | 需求对应测试、关键场景与通过条件 |
 | [公开过程记录](docs/process/README.md) | 已完成工作、Token 口径与隐私边界 |
 
@@ -46,14 +50,14 @@ macOS/Linux 使用 `./gradlew :app:testDebugUnitTest :app:assembleDebug`。Debug
 
 本仓库保留脱敏的实际工作摘要、功能状态、验证说明和聚合 Token 统计。原始对话、逐响应用量、会话标识、个人路径、课程附件及原始截图保留在本地，受 `.gitignore` 排除。详见[记录与公开规则](docs/process/privacy-and-recording.md)。
 
-本地记录工具使用 Python 标准库：
+普通 JSONL 记录使用 Python 标准库；`.jsonl.zst` 的读取按[压缩日志说明](docs/process/compressed-sessions.md)使用可选的内置模块或固定版本依赖。这些仅属于开发记录工具，不是 Android 运行依赖：
 
 ```powershell
 python scripts/sync_vibe_trace.py
 python scripts/export_public_usage.py
 ```
 
-同步工具需要先配置本地会话来源与记录边界；克隆仓库后不能直接获得原作者的私有记录。配置方式和示例见[工具使用说明](docs/process/tooling.md)。公开导出只保留阶段、调用数量和聚合用量，不复制原始对话或标识。
+同步工具需要先配置本地会话来源与记录边界；克隆仓库后不能直接获得原作者的私有记录。配置方式和示例见[工具使用说明](docs/process/tooling.md)。缺失压缩依赖、找不到正式边界或来源覆盖减少时明确失败并保留已有账本，不把漏源记为零。公开导出只保留阶段、调用数量和聚合用量，不复制原始对话或标识。
 
 ## 选题来源与实验交付
 

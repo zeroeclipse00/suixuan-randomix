@@ -5,6 +5,7 @@ import com.suixuan.app.domain.ChoiceItem
 import com.suixuan.app.domain.DrawResult
 import com.suixuan.app.domain.InputValidator
 import com.suixuan.app.domain.TemplateRef
+import com.suixuan.app.domain.ToolType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
@@ -37,6 +38,9 @@ class DrawConflictException : IllegalStateException("同一抽取编号对应了
 interface DecisionRepository {
     fun observeDraft(): Flow<DraftState>
     fun observeHistory(): Flow<List<StoredDraw>>
+    fun observeHistoryOverview(): Flow<HistoryOverview>
+    suspend fun historyPage(tool: ToolType? = null, cursor: HistoryCursor? = null, pageSize: Int = 30): HistoryPage
+    suspend fun latestResults(): List<StoredDraw>
     fun observeToolConfiguration(): Flow<ToolConfiguration>
     fun observeTemplates(): Flow<List<DecisionTemplate>>
     suspend fun createTemplate(name: String, expectedDraftRevision: Long): TemplateDraftResult
@@ -60,6 +64,14 @@ interface DecisionRepository {
 class SuixuanRepository(private val database: SuixuanDatabase) : DecisionRepository {
     private val dao = database.dao()
     private val templates = TemplateStore(database)
+    private val history = HistoryStore(database)
+
+    override fun observeHistoryOverview(): Flow<HistoryOverview> = history.observeOverview()
+
+    override suspend fun historyPage(tool: ToolType?, cursor: HistoryCursor?, pageSize: Int): HistoryPage =
+        history.page(tool, cursor, pageSize)
+
+    override suspend fun latestResults(): List<StoredDraw> = history.latestResults()
 
     override fun observeTemplates(): Flow<List<DecisionTemplate>> = templates.observeTemplates()
 
@@ -151,6 +163,7 @@ class SuixuanRepository(private val database: SuixuanDatabase) : DecisionReposit
                 drawId = frozen.request.id,
                 snapshotJson = snapshotJson,
                 committedAtMillis = System.currentTimeMillis(),
+                tool = frozen.request.tool.name,
             )
             val sequence = dao.insertHistory(pending)
             dao.trimHistory(HISTORY_LIMIT)
@@ -172,8 +185,6 @@ class SuixuanRepository(private val database: SuixuanDatabase) : DecisionReposit
         useCustomAnswers = useCustomAnswers,
         customAnswers = InputValidator.magicAnswers(SnapshotCodec.decodeItems(customAnswersJson), allowEmpty = true),
     )
-
-    private fun HistoryEntity.toStoredDraw() = StoredDraw(sequence, SnapshotCodec.decode(snapshotJson), committedAtMillis)
 
     companion object {
         const val HISTORY_LIMIT = 1000

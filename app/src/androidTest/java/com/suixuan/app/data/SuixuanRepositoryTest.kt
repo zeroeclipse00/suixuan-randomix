@@ -120,6 +120,7 @@ class SuixuanRepositoryTest {
                     drawId = result.request.id,
                     snapshotJson = SnapshotCodec.encode(result),
                     committedAtMillis = index.toLong(),
+                    tool = result.request.tool.name,
                 ))
             }
         }

@@ -10,6 +10,7 @@ import com.suixuan.app.AppContainer
 import com.suixuan.app.data.DecisionRepository
 import com.suixuan.app.data.DraftState
 import com.suixuan.app.data.StoredDraw
+import com.suixuan.app.data.HistoryOverview
 import com.suixuan.app.data.ToolConfiguration
 import com.suixuan.app.data.DecisionTemplate
 import com.suixuan.app.data.TemplateConflictException
@@ -25,6 +26,7 @@ import com.suixuan.app.domain.InputValidator
 import com.suixuan.app.domain.ToolType
 import com.suixuan.app.settings.AppSettings
 import com.suixuan.app.settings.ThemeMode
+import com.suixuan.app.ui.history.HistoryUiState
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -43,7 +45,8 @@ data class AppState(
     val destination: Destination = Destination.WHEEL,
     val draft: DraftState = DraftState(),
     val toolConfig: ToolConfiguration = ToolConfiguration(),
-    val history: List<StoredDraw> = emptyList(),
+    val historyState: HistoryUiState = HistoryUiState(),
+    val resultRestoreError: String? = null,
     val result: DrawResult? = null,
     val busy: Boolean = false,
     val animating: Boolean = false,
@@ -61,6 +64,7 @@ data class AppState(
     val templateSuccessVersion: Long = 0,
     val error: String? = null,
 ) {
+    val history get() = historyState.items
     val reduceMotion get() = settings.reduceMotion
     val editable get() = !loading && !busy && !savingDraft && !savingConfig && !pendingSave && !templateBusy
 }
@@ -93,9 +97,18 @@ class AppViewModel(
     private var settingsReadUnavailable = initialSettingsError != null
     // A null entry intentionally hides an old result after its input was edited.
     private val lastResults = mutableMapOf<ToolType, DrawResult?>()
+    private var historyRestorationStarted = false
+    private var historyRestoreFailed = false
+    private var historyRestoreJob: Job? = null
+    private var historyClearEpoch = 0L
+    private val historyPager = HistoryPagingController(repository, viewModelScope,
+        initialFilter = ToolType.entries.firstOrNull { it.name == savedState.get<String>("historyFilter") },
+        changed = { history -> mutable.update { it.copy(historyState = history) } },
+        overviewChanged = ::onHistoryOverview)
 
     init {
         refreshTemplates()
+        historyPager.start()
         viewModelScope.launch {
             try {
                 repository.observeDraft().collect { draft ->
@@ -120,46 +133,64 @@ class AppViewModel(
                 mutable.update { it.copy(error = "读取工具配置失败，请重新打开应用。") }
             }
         }
-        viewModelScope.launch {
+    }
+
+    private fun onHistoryOverview(@Suppress("UNUSED_PARAMETER") overview: HistoryOverview) {
+        if (!historyRestorationStarted) {
+            historyRestorationStarted = true
+            restoreHistoryResults()
+        }
+    }
+
+    private fun restoreHistoryResults() {
+        historyRestoreJob?.cancel()
+        val epoch = historyClearEpoch
+        val activeId = savedState.get<String>("activeDrawId")
+        historyRestoreJob = viewModelScope.launch {
             try {
-                var first = true
-                repository.observeHistory().collect { records ->
-                    mutable.update { it.copy(history = records) }
-                    if (first) {
-                        first = false
-                        val activeId = savedState.get<String>("activeDrawId")
-                        val revision = interactionRevision
-                        try {
-                            val active = if (activeId != null) repository.find(activeId) else null
-                            if (revision == interactionRevision && savedState.get<String>("activeDrawId") == activeId &&
-                                !mutable.value.busy && pending == null) {
-                                records.forEach {
-                                    if (!lastResults.containsKey(it.result.request.tool)) {
-                                        lastResults[it.result.request.tool] = it.result
-                                    }
-                                }
-                                active?.let { lastResults[it.result.request.tool] = it.result }
-                                mutable.update { it.copy(result = visibleResult(it.destination)) }
-                            }
-                        } catch (error: Exception) {
-                            if (error is CancellationException) throw error
-                            if (revision == interactionRevision) {
-                                mutable.update { it.copy(error = "历史已加载，上一条结果暂时无法恢复。") }
-                            }
+                val latest = repository.latestResults()
+                val active = if (activeId != null) repository.find(activeId) else null
+                if (epoch == historyClearEpoch) {
+                    val protectedTools = lastResults.keys.toSet()
+                    latest.forEach {
+                        if (!lastResults.containsKey(it.result.request.tool)) lastResults[it.result.request.tool] = it.result
+                    }
+                    if (savedState.get<String>("activeDrawId") == activeId && !mutable.value.busy && pending == null) {
+                        active?.takeIf { it.result.request.tool !in protectedTools }?.let {
+                            lastResults[it.result.request.tool] = it.result
                         }
                     }
+                    historyRestoreFailed = false
+                    mutable.update { it.copy(result = if (!it.busy && pending == null) visibleResult(it.destination) else it.result,
+                        resultRestoreError = null, error = if (it.error == it.resultRestoreError) null else it.error) }
                 }
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                mutable.update { it.copy(error = "读取历史失败，暂时无法确认保存状态。") }
+                if (epoch == historyClearEpoch && pending == null) {
+                    historyRestoreFailed = true
+                    val message = "部分工具的上次结果暂时无法恢复，请重试。"
+                    mutable.update { it.copy(error = message, resultRestoreError = message) }
+                }
             }
         }
     }
 
+    fun selectHistoryFilter(tool: ToolType?) {
+        savedState["historyFilter"] = tool?.name
+        historyPager.selectFilter(tool)
+    }
+    fun loadMoreHistory() = historyPager.loadMore()
+    fun retryHistory() {
+        historyPager.retry()
+        retryResultRestoration()
+    }
+    fun retryResultRestoration() {
+        if (historyRestoreFailed && !mutable.value.busy && pending == null) restoreHistoryResults()
+    }
+
     private fun visibleResult(destination: Destination): DrawResult? {
         val tool = destination.tool ?: return null
-        return if (lastResults.containsKey(tool)) lastResults[tool]
-            else mutable.value.history.firstOrNull { it.result.request.tool == tool }?.result
+        return lastResults[tool]
     }
 
     fun navigate(destination: Destination) {
@@ -451,6 +482,9 @@ class AppViewModel(
         val current = mutable.value
         if (!current.editable) return
         interactionRevision++
+        historyClearEpoch++
+        historyRestoreJob?.cancel()
+        historyPager.pauseForClear()
         mutable.update { it.copy(busy = true, error = null) }
         viewModelScope.launch {
             try {
@@ -459,10 +493,14 @@ class AppViewModel(
                 lastResults.clear()
                 current.destination.tool?.let { lastResults[it] = currentResult }
                 savedState.remove<String>("activeDrawId")
-                mutable.update { it.copy(busy = false, history = emptyList(), result = visibleResultAfterClear(it.destination)) }
+                mutable.update { it.copy(busy = false, result = visibleResultAfterClear(it.destination)) }
+                historyPager.resumeAfterClear(success = true)
+                restoreHistoryResults()
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 mutable.update { it.copy(busy = false, error = "历史未清空，请重试。") }
+                historyPager.resumeAfterClear(success = false)
+                restoreHistoryResults()
             }
         }
     }

@@ -2,6 +2,7 @@ package com.suixuan.app.data
 
 import android.content.Context
 import androidx.room.Dao
+import androidx.room.ColumnInfo
 import androidx.room.Database
 import androidx.room.Entity
 import androidx.room.Index
@@ -14,7 +15,9 @@ import androidx.room.RoomDatabase
 import androidx.room.Update
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.suixuan.app.domain.ToolType
 import kotlinx.coroutines.flow.Flow
+import org.json.JSONObject
 
 @Entity(tableName = "wheel_draft")
 data class DraftEntity(
@@ -45,12 +48,16 @@ data class ToolConfigurationEntity(
     val customAnswersJson: String,
 )
 
-@Entity(tableName = "draw_history", indices = [Index(value = ["drawId"], unique = true)])
+@Entity(
+    tableName = "draw_history",
+    indices = [Index(value = ["drawId"], unique = true), Index(value = ["tool", "sequence"])],
+)
 data class HistoryEntity(
     @PrimaryKey(autoGenerate = true) val sequence: Long = 0,
     val drawId: String,
     val snapshotJson: String,
     val committedAtMillis: Long,
+    @ColumnInfo(defaultValue = "'WHEEL'") val tool: String,
 )
 
 @Dao
@@ -94,6 +101,27 @@ interface SuixuanDao {
     @Query("SELECT * FROM draw_history ORDER BY sequence DESC")
     fun observeHistory(): Flow<List<HistoryEntity>>
 
+    @Query("SELECT COUNT(*) AS totalCount, MAX(sequence) AS latestSequence FROM draw_history")
+    fun observeHistoryOverview(): Flow<HistoryOverview>
+
+    @Query("SELECT COUNT(*) AS totalCount, MAX(sequence) AS latestSequence FROM draw_history")
+    suspend fun historyOverview(): HistoryOverview
+
+    @Query("SELECT COUNT(*) FROM draw_history WHERE sequence <= :anchor")
+    suspend fun countHistoryAtAnchor(anchor: Long): Int
+
+    @Query("SELECT COUNT(*) FROM draw_history WHERE tool = :tool AND sequence <= :anchor")
+    suspend fun countToolHistoryAtAnchor(tool: String, anchor: Long): Int
+
+    @Query("SELECT * FROM draw_history WHERE sequence <= :anchor AND (:before IS NULL OR sequence < :before) ORDER BY sequence DESC LIMIT :limit")
+    suspend fun historyPage(anchor: Long, before: Long?, limit: Int): List<HistoryEntity>
+
+    @Query("SELECT * FROM draw_history WHERE tool = :tool AND sequence <= :anchor AND (:before IS NULL OR sequence < :before) ORDER BY sequence DESC LIMIT :limit")
+    suspend fun toolHistoryPage(tool: String, anchor: Long, before: Long?, limit: Int): List<HistoryEntity>
+
+    @Query("SELECT * FROM draw_history WHERE sequence IN (SELECT MAX(sequence) FROM draw_history GROUP BY tool) ORDER BY sequence DESC LIMIT 5")
+    suspend fun latestResults(): List<HistoryEntity>
+
     @Query("SELECT * FROM draw_history WHERE drawId = :drawId LIMIT 1")
     suspend fun find(drawId: String): HistoryEntity?
 
@@ -109,7 +137,7 @@ interface SuixuanDao {
 
 @Database(
     entities = [DraftEntity::class, HistoryEntity::class, ToolConfigurationEntity::class, TemplateEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class SuixuanDatabase : RoomDatabase() {
@@ -156,9 +184,27 @@ abstract class SuixuanDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `draw_history` ADD COLUMN `tool` TEXT NOT NULL DEFAULT 'WHEEL'")
+                // Android API 26 does not guarantee SQLite JSON1. Decode in Kotlin,
+                // preserving the original snapshot bytes and existing sequence values.
+                database.query("SELECT `sequence`, `snapshotJson` FROM `draw_history`").use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val sequence = cursor.getLong(0)
+                        val name = JSONObject(cursor.getString(1)).getJSONObject("request").getString("tool")
+                        val tool = ToolType.valueOf(name)
+                        database.execSQL("UPDATE `draw_history` SET `tool` = ? WHERE `sequence` = ?",
+                            arrayOf<Any>(tool.name, sequence))
+                    }
+                }
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_draw_history_tool_sequence` ON `draw_history` (`tool`, `sequence`)")
+            }
+        }
+
         fun open(context: Context, name: String = "suixuan.db"): SuixuanDatabase =
             Room.databaseBuilder(context.applicationContext, SuixuanDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

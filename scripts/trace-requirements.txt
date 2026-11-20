@@ -1,0 +1,2 @@
+# Optional fallback for .jsonl.zst sessions on Python without compression.zstd.
+zstandard==0.25.0

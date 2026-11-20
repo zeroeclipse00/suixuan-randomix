@@ -2,21 +2,22 @@
 
 ## 1. 当前版本与验证边界
 
-当前代码版本为 **0.3.0**，推进 ST-05 的模板、来源快照、完整偏好设置和未保存输入保护。本轮 55 项 JVM 和 45 项设备测试全部通过，构建通过、lint 零错误。详细条件与限制见[模板与设置验证](testing/templates-settings-results.md)，不能外推为全设备或全部 P0 验收完成。
+当前代码版本为 **0.4.0**，在五工具、模板、完整设置和输入保护基线上完成历史 SQL 分页及有界启动恢复，继续 ST-06 验收。本轮已通过 69 项 JVM 与 6 项记录脚本测试；API 35 与 API 26 各 60 项设备测试全部通过，lint 零错误。详情见[分页验证](testing/pagination-validation.md)与[验收状态](testing/acceptance-status.md)，不能外推为全设备或全部 P0 完成。
 
-已实际完成 v2→v3 覆盖升级样本检查：原草稿、7 条历史与工具配置逐字段保留，新模板表初始为 0，不自动播种示例。设备联合检查已通过，剩余限制以[公开工作记录](process/work-log.md)及其验证链接为准。0.2.0 的历史证据见[五工具验证](testing/tools-results.md)，更早基线见[框架结果](testing/framework-results.md)。
+已实际完成 0.3→0.4 覆盖升级样本检查：旧表原列数据全部保持，新增历史工具列与原快照中的工具一致。此前 v2→v3 的数据保留、新模板表初始为空等证据保留在[模板与设置验证](testing/templates-settings-results.md)。旧阶段结果不计为本轮新增设备矩阵通过；当前工作衔接见[公开工作记录](process/work-log.md)。
 
-| 范围 | 0.3.0 实现边界 | 验证与后续边界 |
+| 范围 | 0.4.0 实现边界 | 验证与后续边界 |
 |---|---|---|
-| 工程与五工具 | 既有转盘、硬币、骰子、灵感球、字母、共享保存/恢复 | 100 项测试覆盖本轮与已有路径，具体层次见结果页 |
+| 工程与五工具 | 既有转盘、硬币、骰子、灵感球、字母、共享保存/恢复 | 本轮 JVM 已通过，设备与构建的最终结果由验证页补齐 |
 | 模板创建 | 从已保存草稿创建，名称规范化唯一，明确导入示例 | 新建只编辑名称和预览草稿；改变选项先回转盘或创建后编辑 |
 | 模板编辑 | 名称、候选增删改、上移/下移顺序，版本 CAS | 冲突/失败保留文本；确认放弃后才重新载入当前版本 |
 | 模板套用/删除 | 确认覆盖草稿，套用复制，删除不清草稿或历史 | 以打开确认时的模板版本提交；过期操作拒绝 |
 | 来源更新与另存 | 草稿保留来源 ID/版本/名称，更新原来源或保存独立模板 | 来源已删/变更时不静默覆盖，可另存或明确套用新版本 |
-| 快照与升级 | 新抽取保存来源信息，旧历史仍可读取；Room schema v3 | 升级样本保留已验证；精确旧 schema、来源快照、CAS 与回滚设备回归通过 |
+| 快照与升级 | 来源快照继续保留；Room schema v4 增加历史工具列和查询索引 | 真实 0.3→0.4 覆盖升级原列保持、工具回填一致已验证；其他矩阵据实际结果更新 |
 | 完整设置 | 跟随系统/浅色/深色、减少动画、恢复上次工具、应用版本/离线说明 | 设置读写失败可见且可重试，读写失败注入、设置组件、实际路由与 Activity 重建检查通过；冷启动两种恢复行为也已验证 |
 | 未保存输入 | 转盘/答案新增与编辑保护，模板表单重建保留，切页/退出确认 | 保存成功才清空/关窗；不同设备、键盘与大字体仍需扩展矩阵 |
-| 历史 | 五工具筛选、快照详情、清空、最多 1000 条 | 数据库分页尚未完成，LazyColumn 不等于分页查询 |
+| 历史 | SQL 每页 30 条、数据库筛选、锚点游标、加载更多/失败重试、全量清空和来源详情 | 已实现；125 条同时间样本的 UI/生命周期等设备覆盖由本轮结果页汇总 |
+| 启动恢复 | 各工具最新记录最多 5 条，与历史页面解耦 | 启动不再全量解码历史；指定活动 ID 单独查找，异常保持可重试 |
 | 选做 | 不重复抽签 P1、结果分享卡 P2 | 未启动，不在交付中宣称已实现 |
 
 ## 2. 第一次接手与手工检查
@@ -28,7 +29,8 @@
 5. 在编辑表单保持本地文本时制造外部版本更新，保存应报告冲突且保留文本；只有确认“放弃并重新载入”后才替换本地内容。
 6. 进入设置切换三种外观、减少动画与恢复上次工具；重启核对。字母从转盘右上 **A—Z** 进入，同一位置切回。
 7. 输入尚未保存内容后尝试切工具、模板、设置或返回；“继续编辑”应保留文本，明确放弃后才离开。
-8. 阅读[架构](architecture.md)、[模块任务](modules.md)与[验收矩阵](testing/acceptance.md)，只把有真实证据的行为标为已验证。
+8. 在超过两页的同时间混合历史样本中加载更多、切换筛选、查看旧快照；保留筛选执行清空，确认删除全库且旧响应不复活记录。加载失败保留已加载页和原游标，重试同一页。
+9. 对照[验收状态](testing/acceptance-status.md)、[架构](architecture.md)和[验收规格](testing/acceptance.md)认领尚未覆盖的条件，不重复分派已实现分页。
 
 下文 Kotlin 路径均相对 `app/src/main/java/com/suixuan/app/`。Debug APK 仍在 `app/build/outputs/apk/debug/app-debug.apk`；本页不分发本机安装包或原始私有证据。
 
@@ -42,6 +44,7 @@
 - 模板：`createTemplate/updateTemplate/deleteTemplate/applyTemplate/importExampleTemplates/updateSourceTemplate/refreshTemplates`。
 - 设置：`setThemeMode/setReduceMotion/setRestoreLastTool/retryReadSettings`。
 - 通用抽取恢复：`retrySave()`；动画结束只调用 `finishAnimation(drawId)`。
+- 历史：`selectHistoryFilter/loadMoreHistory/retryHistory`；`HistoryUiState` 为分页、筛选、计数与错误的唯一页面状态。
 
 `AppState` 的 `templates/templatesLoading/templateBusy/templateError/templateNotice/templateSuccessVersion` 表达模板状态。回调返回 true 仅表示校验/派发成功，表单等实际 `templateSuccessVersion` 递增才关闭；字段/版本冲突不清空本地输入。
 
@@ -67,7 +70,7 @@ importExampleTemplates() -> Int
 
 创建/另存严格从已保存草稿取选项，模板名去首尾空白并按规范化键唯一。更新采用 expectedRevision，套用原子复制候选与来源到草稿；更新来源会同步草稿关联到新版本。示例仅在用户明确导入时处理，同名/既有模板不覆盖，不在启动时播种。
 
-Room schema v3 包含模板与草稿来源字段，迁移保留旧数据；快照解码兼容旧结果。后续新增字段仍需提交 schema 和有意义的升级/事务检查，不能使用 destructive migration 清除队友数据。
+Room schema v4 在模板与来源字段基线上为历史增加 `tool` 和 `(tool, sequence)` 索引。3→4 迁移用 Kotlin 读取旧快照回填工具，不使用 SQLite JSON 扩展；不重写旧快照、不重排旧提交序号。后续新增字段仍需提交 schema 和升级/事务检查，不能使用 destructive migration 清库。
 
 ### 3.3 偏好设置
 
@@ -79,16 +82,33 @@ Room schema v3 包含模板与草稿来源字段，迁移保留旧数据；快�
 
 同步关闭重复入口，冻结已保存输入，生成一次结果，先确认/提交再展示。提交不明按同 ID 查找，重试同一结果，不重新抽样；动画回调不写历史。新快照包含当时的来源，修改/删除模板或答案不改写旧记录。固定随机源仅用于测试。
 
+### 3.5 SQL 分页与启动恢复
+
+`data/HistoryStore.kt` 与 `ui/HistoryPagingController.kt` 分别负责数据库页与页面协调，新增仓储入口为：
+
+```text
+observeHistoryOverview() -> Flow<HistoryOverview>
+historyPage(tool = null, cursor = null, pageSize = 30) -> HistoryPage
+latestResults() -> List<StoredDraw>  // 最多 5 条，每种工具最新一条
+```
+
+第一页在事务内取得 COUNT/MAX 概览和锚点，以提交序号倒序读取 30 条；多查一条仅用于判断后续页。`HistoryCursor(tool, anchorSequence, beforeSequence)` 固定筛选和锚点，之后查询只取锚点以内、上一页末尾之前的记录。相同时间戳不影响顺序，游标不得跨筛选使用，不以 OFFSET 或全量本地过滤代替 SQL 分页。
+
+概览 COUNT/MAX 因新增、清空或容量裁剪变化时，当前分页窗口失效，保留筛选并从首屏重新载入。筛选切换、失效重载与清空通过 generation 取消/拒绝迟到响应，不能把旧页追加到新窗口。加载更多失败保留已加载行与失败游标，重试同一页；概览本身失败则重新订阅概览。
+
+`HistoryUiState` 同时携带全库/筛选数量、已加载行、初次/更多加载状态、下一游标和错误。`AppState.history` 现在只是已加载页的兼容派生值，不再代表全库数量；不要用它判断“总共只有这些记录”。旧 `observeHistory()` 保留兼容用途，应用页面和启动恢复不再依赖全量快照解码。
+
+启动通过 `latestResults()` 有界读取各工具最新记录；恢复指定活动结果时按 ID 查询。历史页自己的游标与生命周期恢复不需要重新生成随机结果。新分页界面将标题/筛选/状态与行放在同一滚动列表，避免大字体头部挤占正文。
+
 ## 4. 真实剩余工作
 
 | 工作包 | 修改范围 | 完成条件 |
 |---|---|---|
-| 历史分页 | 历史查询仓储与 `ui/history/HistoryScreen.kt` | 真正分批读取、稳定游标与筛选，清理/新增后边界不重不漏 |
-| 多设备与可访问性矩阵 | UI、生命周期、设置与相关测试 | API 26/35、不同尺寸/字体、读屏、键盘、返回、进程恢复和故障覆盖；未运行条件写明 |
+| 仍未执行的设备/可访问性矩阵 | UI、生命周期、设置与相关测试 | 按验收状态补 API/尺寸/字体、读屏、键盘与故障条件；已运行条件保留证据，未运行不写通过 |
 | 干净克隆复现 | 构建、环境、固定版本与交接说明 | 使用独立环境按说明重新构建/安装/验收，不依赖个人缓存或私有配置 |
 | 实验最终交付 | 公开过程、阶段 Token、视频与报告 | 固定同一提交，1—2 分钟真实演示、不超过 6 页报告及实际反思；受控交接原始证据 |
 
-P0 未全部验收前不启动 P1/P2。各成员可按数据/领域、UI、集成测试协作，共享协议、迁移、Gradle、导航与 ViewModel 由集成人统一审阅。模板和三种主题已经实现，不再当作待开发占位任务分派。
+P0 未全部验收前不启动 P1/P2。各成员可按数据/领域、UI、集成测试协作，共享协议、迁移、Gradle、导航与 ViewModel 由集成人统一审阅。历史 SQL 分页、模板和三种主题均已实现，不再当作待开发占位任务分派。
 
 ## 5. UI 自动化入口
 
@@ -101,6 +121,8 @@ P0 未全部验收前不启动 P1/P2。各成员可按数据/领域、UI、集�
 | 确认与恢复 | `templateConfirmApply`、`templateConfirmDelete`、`templateReload`、`templateConfirmReload`、`templateDiscardChanges` |
 | 来源/示例 | `templateUpdateSource`、`templateConfirmUpdateSource`、`templateSaveAs`、`templateImportExamples`、`templateConfirmImport` |
 | 设置 | `themeSYSTEM`、`themeLIGHT`、`themeDARK`、`reduceMotion`、`restoreLastTool`、`retrySettings`、`appVersion` |
+| 历史分页 | `historyList`、`historyLoadMore`、`historyRetry`、`historyTotalCount`、`historyFilterCount`、`historyLoadedCount`、`historyItem_<drawId>` |
+| 历史筛选/清理 | `historyFilterAll`、`historyFilter<TOOL>`、`historyClear`、`historyConfirmClear`、`historyEmpty`、`historyEnd` |
 | 导航放弃确认 | `discardNavigation`、`keepEditing` |
 
 LazyColumn 中未组合的条目应通过列表 tag 使用 `performScrollToNode`，不能直接对不存在的条目调用 `performScrollTo`。小屏人工检查须包含键盘弹出、长模板名/选项、版本冲突提示和 Dialog 固定底操作。源码审阅与构建通过不能代替设备覆盖。
@@ -108,5 +130,7 @@ LazyColumn 中未组合的条目应通过列表 tag 使用 `performScrollToNode`
 ## 6. 过程与隐私
 
 原始对话、逐调用量、实验原始记录、本机配置和原始截图保持私有。公开只记录功能进度、设计决策、验证摘要与聚合用量；任务/工作编号衔接私有证据，不公开身份或会话标识。
+
+普通 JSONL 同步仅需 Python 标准库；压缩 `.jsonl.zst` 的可选内置模块或固定版本备用依赖见[压缩日志说明](process/compressed-sessions.md)。缺依赖、边界丢失或来源覆盖减少时明确失败并保留已有导出；未知/漏源不当作零，也不根据总差额捏造明细。记录工具依赖与 Android 运行依赖分开。
 
 更新功能状态与验收时保留真实失败、修复和限制。最终测试数字、证据与固定交付版本由本轮实际结果填写，不复制旧版本总数充当当前结果。

@@ -259,7 +259,7 @@ class TemplateRepositoryTest {
             assertNull(oldHistory.result.request.sourceTemplate)
             assertEquals(if (version == 1) ToolConfiguration() else ToolConfiguration(4, 2, true, choices("旧答案")),
                 migrated.observeToolConfiguration().first())
-            assertEquals(3, opened.openHelper.readableDatabase.version)
+            assertEquals(4, opened.openHelper.readableDatabase.version)
 
             val created = migrated.createTemplate("迁移后可创建", 9)
             assertEquals(10L, created.draft.revision)

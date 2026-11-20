@@ -10,6 +10,9 @@ import com.suixuan.app.data.ToolConfiguration
 import com.suixuan.app.data.ToolConfigurationConflictException
 import com.suixuan.app.data.DecisionTemplate
 import com.suixuan.app.data.TemplateDraftResult
+import com.suixuan.app.data.HistoryCursor
+import com.suixuan.app.data.HistoryOverview
+import com.suixuan.app.data.HistoryPage
 import com.suixuan.app.domain.ChoiceItem
 import com.suixuan.app.domain.DefaultAnswers
 import com.suixuan.app.domain.DrawEngine
@@ -25,6 +28,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -36,6 +40,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -595,6 +600,81 @@ class AppViewModelTest {
         assertEquals(1, repository.clearCalls)
     }
 
+    @Test
+    fun restoresEachToolWithoutReadingAllHistoryOrDependingOnTheVisibleFilter() = runTest(dispatcher) {
+        val repository = FakeRepository()
+        val oldWheel = repository.seed(wheel("outside-visible-page"))
+        repeat(100) { index -> repository.seed(DrawResult(DrawRequest("coin-$index", ToolType.COIN),
+            values = listOf(0), displayText = "正面")) }
+        val letter = repository.seed(DrawResult(DrawRequest("last-letter", ToolType.LETTER),
+            values = listOf(25), displayText = "Z"))
+        val model = createViewModel(repository, CountingRandomSource(),
+            savedState = SavedStateHandle(mapOf("historyFilter" to ToolType.DICE.name)))
+        advanceUntilIdle()
+        assertTrue(model.state.value.history.isEmpty())
+        assertEquals(102, model.state.value.historyState.totalCount)
+        assertEquals(oldWheel.result, model.state.value.result)
+        model.navigate(Destination.LETTER)
+        assertEquals(letter.result, model.state.value.result)
+        assertEquals(0, repository.legacyHistorySubscriptions)
+        assertEquals(1, repository.latestResultsCalls)
+    }
+
+    @Test
+    fun delayedBoundedRestorationCanFollowNavigationAndRevealOnlyTheCurrentTool() = runTest(dispatcher) {
+        val repository = FakeRepository().apply { latestResultsGate = CompletableDeferred() }
+        val oldWheel = repository.seed(wheel("restore-wheel"))
+        val coin = repository.seed(DrawResult(DrawRequest("restore-coin", ToolType.COIN),
+            values = listOf(1), displayText = "反面"))
+        val model = createViewModel(repository, CountingRandomSource())
+        runCurrent()
+        model.navigate(Destination.COIN)
+        requireNotNull(repository.latestResultsGate).complete(Unit)
+        advanceUntilIdle()
+        assertEquals(Destination.COIN, model.state.value.destination)
+        assertEquals(coin.result, model.state.value.result)
+        model.navigate(Destination.WHEEL)
+        assertEquals(oldWheel.result, model.state.value.result)
+        assertEquals(0, repository.legacyHistorySubscriptions)
+    }
+
+    @Test
+    fun newDrawDoesNotDiscardOtherToolsFromADelayedStartupRestoration() = runTest(dispatcher) {
+        val repository = FakeRepository().apply { latestResultsGate = CompletableDeferred() }
+        repository.seed(wheel("old-wheel"))
+        val coin = repository.seed(DrawResult(DrawRequest("old-coin", ToolType.COIN), values = listOf(0), displayText = "正面"))
+        val model = createViewModel(repository, CountingRandomSource())
+        runCurrent()
+        model.spin()
+        runCurrent()
+        val fresh = requireNotNull(model.state.value.result)
+        assertNotEquals("old-wheel", fresh.request.id)
+        requireNotNull(repository.latestResultsGate).complete(Unit)
+        advanceUntilIdle()
+        assertEquals(fresh, model.state.value.result)
+        model.navigate(Destination.COIN)
+        assertEquals(coin.result, model.state.value.result)
+    }
+
+    @Test
+    fun failedLatestResultRecoveryRetainsAnActionableErrorUntilExplicitRetry() = runTest(dispatcher) {
+        val repository = FakeRepository().apply { failLatestResultsOnce = true }
+        val coin = repository.seed(DrawResult(DrawRequest("recover-coin", ToolType.COIN), values = listOf(1), displayText = "反面"))
+        val model = createViewModel(repository, CountingRandomSource())
+        advanceUntilIdle()
+        assertEquals(1, model.state.value.history.size)
+        assertNotNull(model.state.value.resultRestoreError)
+        model.navigate(Destination.COIN)
+        assertNull(model.state.value.error)
+        assertNotNull(model.state.value.resultRestoreError)
+        model.retryResultRestoration()
+        advanceUntilIdle()
+        assertEquals(coin.result, model.state.value.result)
+        assertNull(model.state.value.resultRestoreError)
+        assertEquals(2, repository.latestResultsCalls)
+        assertEquals(1, repository.history.value.size)
+    }
+
     private fun createViewModel(
         repository: DecisionRepository,
         random: RandomSource,
@@ -640,6 +720,10 @@ class AppViewModelTest {
         val history = MutableStateFlow<List<StoredDraw>>(emptyList())
         val configuration = MutableStateFlow(ToolConfiguration())
         val attemptedResults = mutableListOf<DrawResult>()
+        var legacyHistorySubscriptions = 0
+        var latestResultsCalls = 0
+        var failLatestResultsOnce = false
+        var latestResultsGate: CompletableDeferred<Unit>? = null
         var commitGate: CompletableDeferred<Unit>? = null
         var initialHistoryGate: CompletableDeferred<Unit>? = null
         var nextDraftEmissionBeforeReturn: DraftState? = null
@@ -659,10 +743,24 @@ class AppViewModelTest {
 
         override fun observeDraft(): Flow<DraftState> = draft
         override fun observeHistory(): Flow<List<StoredDraw>> = flow {
+            legacyHistorySubscriptions++
             initialHistoryGate?.await()
             emitAll(history)
         }
         override fun observeToolConfiguration(): Flow<ToolConfiguration> = configuration
+        override fun observeHistoryOverview(): Flow<HistoryOverview> = flow {
+            initialHistoryGate?.await()
+            emitAll(history.map(::fakeHistoryOverview))
+        }
+        override suspend fun historyPage(tool: ToolType?, cursor: HistoryCursor?, pageSize: Int): HistoryPage =
+            fakeHistoryPage(history.value, tool, cursor, pageSize)
+        override suspend fun latestResults(): List<StoredDraw> {
+            latestResultsCalls++
+            if (failLatestResultsOnce) { failLatestResultsOnce = false; throw IOException("Injected latest-result read failure") }
+            val latest = history.value.sortedByDescending { it.sequence }.distinctBy { it.result.request.tool }
+            latestResultsGate?.await()
+            return latest
+        }
         override fun observeTemplates(): Flow<List<DecisionTemplate>> = MutableStateFlow(emptyList())
         override suspend fun createTemplate(name: String, expectedDraftRevision: Long): TemplateDraftResult = error("Unused in these draw tests")
         override suspend fun updateTemplate(id: String, expectedRevision: Long, name: String, items: List<ChoiceItem>): DecisionTemplate = error("Unused in these draw tests")

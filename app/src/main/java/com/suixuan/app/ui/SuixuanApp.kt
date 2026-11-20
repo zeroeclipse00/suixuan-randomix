@@ -133,6 +133,10 @@ fun SuixuanApp(model: AppViewModel) {
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
+            if (state.resultRestoreError != null) {
+                TextButton(onClick = model::retryResultRestoration, enabled = !state.busy && !state.pendingSave,
+                    modifier = Modifier.testTag("retryResultRestoration")) { Text("重试恢复上次结果") }
+            }
             if (state.settingsError != null && state.destination != Destination.SETTINGS) {
                 TextButton(onClick = { navigate(Destination.SETTINGS) }, modifier = Modifier.testTag("settingsWarning")) {
                     Text("偏好设置尚未保存，可在设置中重试。")
@@ -148,7 +152,8 @@ fun SuixuanApp(model: AppViewModel) {
                 Destination.WHEEL -> WheelScreen(state, model::addCandidate, model::editCandidate,
                     model::removeCandidate, model::loadExample, model::spin, model::retrySave, model::finishAnimation,
                     openTemplates = { navigate(Destination.TEMPLATES) }, dirtyChanged = { pageDirty = it })
-                Destination.HISTORY -> HistoryScreen(state.history, state.editable, model::clearHistory)
+                Destination.HISTORY -> HistoryScreen(state.historyState, state.editable, model::clearHistory,
+                    model::selectHistoryFilter, model::loadMoreHistory, model::retryHistory)
                 Destination.COIN -> CoinScreen(state, model::flipCoin, model::retrySave, model::finishAnimation)
                 Destination.DICE -> DiceScreen(state, model::changeDiceCount, model::rollDice, model::retrySave, model::finishAnimation)
                 Destination.MAGIC -> MagicBallScreen(state, model::changeAnswerMode, model::addAnswer,

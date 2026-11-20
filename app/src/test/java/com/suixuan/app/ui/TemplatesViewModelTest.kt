@@ -3,6 +3,9 @@ package com.suixuan.app.ui
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import com.suixuan.app.data.DecisionRepository
+import com.suixuan.app.data.HistoryCursor
+import com.suixuan.app.data.HistoryOverview
+import com.suixuan.app.data.HistoryPage
 import com.suixuan.app.data.DecisionTemplate
 import com.suixuan.app.data.DraftConflictException
 import com.suixuan.app.data.DraftState
@@ -20,6 +23,7 @@ import com.suixuan.app.domain.DrawResult
 import com.suixuan.app.domain.InputValidator
 import com.suixuan.app.domain.RandomSource
 import com.suixuan.app.domain.TemplateRef
+import com.suixuan.app.domain.ToolType
 import com.suixuan.app.settings.AppSettings
 import com.suixuan.app.settings.ThemeMode
 import java.io.IOException
@@ -30,6 +34,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -387,6 +392,11 @@ class TemplatesViewModelTest {
 
         override fun observeDraft(): Flow<DraftState> = draft
         override fun observeHistory(): Flow<List<StoredDraw>> = history
+        override fun observeHistoryOverview(): Flow<HistoryOverview> = history.map(::fakeHistoryOverview)
+        override suspend fun historyPage(tool: ToolType?, cursor: HistoryCursor?, pageSize: Int): HistoryPage =
+            fakeHistoryPage(history.value, tool, cursor, pageSize)
+        override suspend fun latestResults(): List<StoredDraw> = history.value.sortedByDescending { it.sequence }
+            .distinctBy { it.result.request.tool }
         override fun observeToolConfiguration(): Flow<ToolConfiguration> = config
         override fun observeTemplates(): Flow<List<DecisionTemplate>> = flow {
             templateSubscriptions += 1
