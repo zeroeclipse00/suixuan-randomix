@@ -4,7 +4,7 @@
 
 基于 AppForge `RandomixDecisionMaker` 选题设计的离线随机决策工具箱，包含转盘、硬币、骰子、灵感球、字母抽取、情境模板、历史记录和本地偏好设置。
 
-**当前版本为 0.5.0。** 转盘在动画结束后揭示文字结果，骰子数量选项可在窄屏上换行。字母与转盘的切换按钮提供明确的可访问名称。历史 SQL 分页、模板与完整设置延续 0.4.0，交付验证与复现步骤见[版本验证](docs/testing/release-validation.md)。
+**当前版本为 0.6.0。** 从情境模板可以开启一轮不重复抽签。每个选项每轮只会抽中一次，已抽顺序与剩余名单可恢复。普通转盘、四种独立抽取工具、模板、历史与设置仍可从原入口使用。操作路径和验收见[不重复抽签](docs/testing/rounds-validation.md)。
 
 字母入口位于转盘首页右上角的 **A—Z**，同一位置可切回转盘。模板和设置从顶栏图标进入；转盘也提供模板入口。输入尚未保存时，切页或退出会先提示确认。
 
@@ -28,6 +28,7 @@
 | [历史分页验证](docs/testing/pagination-validation.md) | 0.4.0 SQL 分页、启动恢复、升级和实际矩阵结果 |
 | [干净检出复现](docs/testing/reproduction-check.md) | 固定提交、缓存复用边界、重新构建与测试结果 |
 | [0.5.0 版本验证](docs/testing/release-validation.md) | 小屏与语义改进、覆盖安装及交付核对 |
+| [0.6.0 不重复抽签](docs/testing/rounds-validation.md) | 开轮、抽取、恢复、耗尽、重开与历史说明 |
 | [验收状态](docs/testing/acceptance-status.md) | 已覆盖条件、证据与剩余验收范围 |
 | [测试与验收](docs/testing/acceptance.md) | 需求对应测试、关键场景与通过条件 |
 | [公开过程记录](docs/process/README.md) | 已完成工作、Token 口径与隐私边界 |

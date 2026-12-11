@@ -48,6 +48,19 @@ data class ToolConfigurationEntity(
     val customAnswersJson: String,
 )
 
+@Entity(tableName = "draw_round")
+data class DrawRoundEntity(
+    @PrimaryKey val singletonId: Int = 1,
+    val id: String,
+    val sourceTemplateId: String,
+    val sourceTemplateRevision: Long,
+    val sourceTemplateName: String,
+    val itemsJson: String,
+    val pickedIdsJson: String,
+    val revision: Long,
+    val commitsJson: String,
+)
+
 @Entity(
     tableName = "draw_history",
     indices = [Index(value = ["drawId"], unique = true), Index(value = ["tool", "sequence"])],
@@ -58,10 +71,20 @@ data class HistoryEntity(
     val snapshotJson: String,
     val committedAtMillis: Long,
     @ColumnInfo(defaultValue = "'WHEEL'") val tool: String,
+    @ColumnInfo(defaultValue = "0") val isRound: Boolean = false,
 )
 
 @Dao
 interface SuixuanDao {
+    @Query("SELECT * FROM draw_round WHERE singletonId = 1")
+    fun observeRound(): Flow<DrawRoundEntity?>
+
+    @Query("SELECT * FROM draw_round WHERE singletonId = 1")
+    suspend fun getRound(): DrawRoundEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun writeRound(round: DrawRoundEntity)
+
     @Query("SELECT * FROM decision_templates ORDER BY updatedAtMillis DESC, nameKey ASC, id ASC")
     fun observeTemplates(): Flow<List<TemplateEntity>>
 
@@ -119,7 +142,7 @@ interface SuixuanDao {
     @Query("SELECT * FROM draw_history WHERE tool = :tool AND sequence <= :anchor AND (:before IS NULL OR sequence < :before) ORDER BY sequence DESC LIMIT :limit")
     suspend fun toolHistoryPage(tool: String, anchor: Long, before: Long?, limit: Int): List<HistoryEntity>
 
-    @Query("SELECT * FROM draw_history WHERE sequence IN (SELECT MAX(sequence) FROM draw_history GROUP BY tool) ORDER BY sequence DESC LIMIT 5")
+    @Query("SELECT * FROM draw_history WHERE isRound = 0 AND sequence IN (SELECT MAX(sequence) FROM draw_history WHERE isRound = 0 GROUP BY tool) ORDER BY sequence DESC LIMIT 5")
     suspend fun latestResults(): List<HistoryEntity>
 
     @Query("SELECT * FROM draw_history WHERE drawId = :drawId LIMIT 1")
@@ -136,8 +159,8 @@ interface SuixuanDao {
 }
 
 @Database(
-    entities = [DraftEntity::class, HistoryEntity::class, ToolConfigurationEntity::class, TemplateEntity::class],
-    version = 4,
+    entities = [DraftEntity::class, HistoryEntity::class, ToolConfigurationEntity::class, TemplateEntity::class, DrawRoundEntity::class],
+    version = 5,
     exportSchema = true,
 )
 abstract class SuixuanDatabase : RoomDatabase() {
@@ -202,9 +225,29 @@ abstract class SuixuanDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `draw_history` ADD COLUMN `isRound` INTEGER NOT NULL DEFAULT 0")
+                database.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `draw_round` (
+                        `singletonId` INTEGER NOT NULL,
+                        `id` TEXT NOT NULL,
+                        `sourceTemplateId` TEXT NOT NULL,
+                        `sourceTemplateRevision` INTEGER NOT NULL,
+                        `sourceTemplateName` TEXT NOT NULL,
+                        `itemsJson` TEXT NOT NULL,
+                        `pickedIdsJson` TEXT NOT NULL,
+                        `revision` INTEGER NOT NULL,
+                        `commitsJson` TEXT NOT NULL,
+                        PRIMARY KEY(`singletonId`)
+                    )""".trimIndent(),
+                )
+            }
+        }
+
         fun open(context: Context, name: String = "suixuan.db"): SuixuanDatabase =
             Room.databaseBuilder(context.applicationContext, SuixuanDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
     }
 }

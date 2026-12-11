@@ -48,6 +48,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.suixuan.app.ui.history.HistoryScreen
+import com.suixuan.app.ui.rounds.RoundScreen
 import com.suixuan.app.ui.tools.CoinScreen
 import com.suixuan.app.ui.tools.DiceScreen
 import com.suixuan.app.ui.tools.MagicBallScreen
@@ -73,12 +74,17 @@ fun SuixuanApp(model: AppViewModel) {
         if (destination == state.destination) return
         if (pageDirty) pendingDestination = destination.name else model.navigate(destination)
     }
+    val backDestination = when (state.destination) {
+        Destination.ROUND -> Destination.TEMPLATES
+        Destination.LETTER -> Destination.WHEEL
+        else -> Destination.valueOf(lastTool)
+    }
     BackHandler(enabled = pageDirty || state.destination.tool == null || state.destination == Destination.LETTER) {
         if (pageDirty) {
             if (state.destination.tool == null || state.destination == Destination.LETTER) {
-                pendingDestination = if (state.destination == Destination.LETTER) Destination.WHEEL.name else lastTool
+                pendingDestination = backDestination.name
             } else pendingExit = true
-        } else model.navigate(if (state.destination == Destination.LETTER) Destination.WHEEL else Destination.valueOf(lastTool))
+        } else model.navigate(backDestination)
     }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner, model) {
@@ -91,9 +97,10 @@ fun SuixuanApp(model: AppViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(navigationIcon = {
-                if (state.destination.tool == null) IconButton(onClick = { navigate(Destination.valueOf(lastTool)) },
+                if (state.destination.tool == null) IconButton(onClick = { navigate(backDestination) },
                     modifier = Modifier.testTag("backToTool")) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回工具")
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = if (state.destination == Destination.ROUND) "返回模板" else "返回工具")
                 }
             }, title = {
                 Column {
@@ -171,7 +178,10 @@ fun SuixuanApp(model: AppViewModel) {
                 Destination.LETTER -> LetterScreen(state, model::drawLetter, model::retrySave, model::finishAnimation)
                 Destination.TEMPLATES -> TemplatesScreen(state, model::createTemplate, model::updateTemplate,
                     model::deleteTemplate, model::applyTemplate, model::importExampleTemplates,
-                    model::updateSourceTemplate, model::refreshTemplates)
+                    model::updateSourceTemplate, model::refreshTemplates,
+                    openRound = { navigate(Destination.ROUND) }, startRound = model::startRound)
+                Destination.ROUND -> RoundScreen(state.round, model::drawRound, model::retryRound,
+                    model::restartRound, back = { navigate(Destination.TEMPLATES) })
                 Destination.SETTINGS -> SettingsScreen(state.settings, state.settingsError, model::setThemeMode,
                     model::setReduceMotion, model::setRestoreLastTool, model::retryReadSettings)
             }

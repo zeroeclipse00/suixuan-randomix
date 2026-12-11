@@ -1,6 +1,6 @@
 # 随选：验收矩阵与关键用例
 
-> v1.4。以下是完整验收规格，并非全部通过的声明。当前覆盖见[验收状态](acceptance-status.md)与[历史分页验证](pagination-validation.md)；旧阶段保留[框架](framework-results.md)、[五工具](tools-results.md)、[模板与设置](templates-settings-results.md)证据。未覆盖的条件仍须执行。需求见[需求文档](../requirements.md)，语义契约见[架构](../architecture.md)。
+> v1.6。当前覆盖见[验收状态](acceptance-status.md)、[轮次验收](rounds-validation.md)与[历史分页验证](pagination-validation.md)。旧阶段证据见[框架](framework-results.md)、[五工具](tools-results.md)和[模板与设置](templates-settings-results.md)。需求见[需求文档](../requirements.md)，语义契约见[架构](../architecture.md)。
 
 ## 1. 验证层次与证据
 

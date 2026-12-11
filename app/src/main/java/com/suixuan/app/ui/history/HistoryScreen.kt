@@ -111,7 +111,8 @@ fun HistoryScreen(
             Card(Modifier.fillMaxWidth().clickable { detail = record }.testTag("historyItem_${record.result.request.id}")) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(record.result.displayText, style = MaterialTheme.typography.titleLarge)
-                    Text("${record.result.request.tool.displayName()} · ${formatter.format(Instant.ofEpochMilli(record.committedAtMillis))}",
+                    val toolLabel = if (record.result.request.round != null) "不重复抽签" else record.result.request.tool.displayName()
+                    Text("$toolLabel · ${formatter.format(Instant.ofEpochMilli(record.committedAtMillis))}",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(summary(record), style = MaterialTheme.typography.bodyMedium)
                     record.result.request.sourceTemplate?.let {
@@ -150,13 +151,16 @@ fun HistoryScreen(
     }
     if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false },
         title = { Text("清空全部历史记录？") },
-        text = { Text("将删除所有工具的 ${state.totalCount} 条历史，包含当前筛选以外的记录。候选、模板和工具配置会保留。") },
+        text = { Text("将删除所有工具的 ${state.totalCount} 条历史，包含当前筛选以外的记录。候选、模板、工具配置和抽签轮次会保留。") },
         confirmButton = { TextButton(onClick = { clear(); confirmClear = false; detail = null }, enabled = canClear,
             modifier = Modifier.testTag("historyConfirmClear")) { Text("清空") } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("取消") } })
     detail?.let { record ->
         AlertDialog(onDismissRequest = { detail = null }, title = { Text(record.result.displayText) },
             text = { Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()).testTag("historyDetails")) {
+                record.result.request.round?.let {
+                    Text("不重复抽签 · 本轮第 ${it.drawNumber} 次", style = MaterialTheme.typography.titleSmall)
+                }
                 Text(details(record))
                 record.result.request.sourceTemplate?.let {
                     Text("\n来源模板：${it.name}\n当时版本：${it.revision}\n来源后续修改或删除不会改变这条记录。")

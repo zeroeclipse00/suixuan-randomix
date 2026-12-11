@@ -61,10 +61,23 @@ interface DecisionRepository {
     suspend fun clearHistory()
 }
 
-class SuixuanRepository(private val database: SuixuanDatabase) : DecisionRepository {
+class SuixuanRepository(private val database: SuixuanDatabase) : DecisionRepository, DrawRoundRepository {
     private val dao = database.dao()
     private val templates = TemplateStore(database)
     private val history = HistoryStore(database)
+    private val rounds = DrawRoundStore(database)
+
+    override fun observeRound(): Flow<DrawRound?> = rounds.observeRound()
+
+    override suspend fun startRound(templateId: String, templateRevision: Long, expectedRoundId: String?,
+        expectedRoundRevision: Long?): DrawRound =
+        rounds.startRound(templateId, templateRevision, expectedRoundId, expectedRoundRevision)
+
+    override suspend fun restartRound(id: String, expectedRevision: Long): DrawRound =
+        rounds.restartRound(id, expectedRevision)
+
+    override suspend fun commitRoundDraw(roundId: String, expectedRevision: Long, result: DrawResult): DrawRound =
+        rounds.commitRoundDraw(roundId, expectedRevision, result)
 
     override fun observeHistoryOverview(): Flow<HistoryOverview> = history.observeOverview()
 
@@ -148,6 +161,7 @@ class SuixuanRepository(private val database: SuixuanDatabase) : DecisionReposit
     }
 
     override suspend fun commit(result: DrawResult): StoredDraw {
+        require(result.request.round == null) { "轮次结果必须与剩余池在同一事务内提交" }
         SnapshotCodec.validate(result)
         // Encode before suspending to isolate the operation from mutable caller lists.
         val snapshotJson = SnapshotCodec.encode(result)

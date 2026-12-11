@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.suixuan.app.AppContainer
 import com.suixuan.app.data.DecisionRepository
 import com.suixuan.app.data.DraftState
+import com.suixuan.app.data.DrawRoundRepository
 import com.suixuan.app.data.StoredDraw
 import com.suixuan.app.data.HistoryOverview
 import com.suixuan.app.data.ToolConfiguration
@@ -27,6 +28,8 @@ import com.suixuan.app.domain.ToolType
 import com.suixuan.app.settings.AppSettings
 import com.suixuan.app.settings.ThemeMode
 import com.suixuan.app.ui.history.HistoryUiState
+import com.suixuan.app.ui.rounds.RoundController
+import com.suixuan.app.ui.rounds.RoundUiState
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -37,7 +40,8 @@ import kotlinx.coroutines.launch
 
 enum class Destination(val label: String, val tool: ToolType? = null) {
     WHEEL("转盘", ToolType.WHEEL), COIN("硬币", ToolType.COIN), DICE("骰子", ToolType.DICE),
-    MAGIC("灵感球", ToolType.MAGIC_BALL), LETTER("字母", ToolType.LETTER), HISTORY("历史"), TEMPLATES("模板"), SETTINGS("设置")
+    MAGIC("灵感球", ToolType.MAGIC_BALL), LETTER("字母", ToolType.LETTER), HISTORY("历史"), TEMPLATES("模板"),
+    SETTINGS("设置"), ROUND("不重复抽签")
 }
 
 data class AppState(
@@ -62,6 +66,7 @@ data class AppState(
     val templateError: String? = null,
     val templateNotice: String? = null,
     val templateSuccessVersion: Long = 0,
+    val round: RoundUiState = RoundUiState(),
     val error: String? = null,
 ) {
     val history get() = historyState.items
@@ -82,6 +87,7 @@ class AppViewModel(
     initialSettingsError: String? = null,
     private val settingsWriter: (AppSettings) -> Boolean = { true },
     private val settingsReader: (() -> AppSettings)? = null,
+    roundRepository: DrawRoundRepository? = null,
 ) : ViewModel() {
     private val initialRoute = Destination.entries.find { it.name == savedState.get<String>("destination") }
         ?: initialDestination
@@ -105,10 +111,14 @@ class AppViewModel(
         initialFilter = ToolType.entries.firstOrNull { it.name == savedState.get<String>("historyFilter") },
         changed = { history -> mutable.update { it.copy(historyState = history) } },
         overviewChanged = ::onHistoryOverview)
+    private val rounds = roundRepository?.let { store ->
+        RoundController(store, engine, viewModelScope) { round -> mutable.update { it.copy(round = round) } }
+    }
 
     init {
         refreshTemplates()
         historyPager.start()
+        rounds?.load()
         viewModelScope.launch {
             try {
                 repository.observeDraft().collect { draft ->
@@ -187,6 +197,14 @@ class AppViewModel(
     fun retryResultRestoration() {
         if (historyRestoreFailed && !mutable.value.busy && pending == null) restoreHistoryResults()
     }
+
+    fun startRound(template: DecisionTemplate, expectedId: String?, expectedRevision: Long?) {
+        if (rounds?.start(template, expectedId, expectedRevision) == true) navigate(Destination.ROUND)
+    }
+
+    fun drawRound() { rounds?.draw() }
+    fun retryRound() { rounds?.retry() }
+    fun restartRound(id: String, expectedRevision: Long) { rounds?.restart(id, expectedRevision) }
 
     private fun visibleResult(destination: Destination): DrawResult? {
         val tool = destination.tool ?: return null
@@ -519,6 +537,7 @@ class AppViewModel(
                     initialSettings = settings,
                     initialSettingsError = if (loaded.isFailure) "设置读取失败，当前使用默认值。可重试读取。" else null,
                     settingsWriter = container.settings::write, settingsReader = container.settings::read,
+                    roundRepository = container.repository,
                     initialDestination = Destination.entries.find { settings.restoreLastTool && it.tool != null && it.name == settings.lastTool }
                         ?: Destination.WHEEL,
                 )

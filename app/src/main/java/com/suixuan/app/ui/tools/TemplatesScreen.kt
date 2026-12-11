@@ -25,11 +25,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.suixuan.app.data.DecisionTemplate
 import com.suixuan.app.domain.ChoiceItem
@@ -49,6 +53,8 @@ fun TemplatesScreen(
     importExamples: () -> Unit,
     updateSource: () -> Unit,
     refresh: () -> Unit,
+    openRound: () -> Unit = {},
+    startRound: (DecisionTemplate, String?, Long?) -> Unit = { _, _, _ -> },
 ) {
     var formOpen by rememberSaveable { mutableStateOf(false) }
     var formId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -74,7 +80,15 @@ fun TemplatesScreen(
     var importConfirm by rememberSaveable { mutableStateOf(false) }
     var pendingOperation by rememberSaveable { mutableStateOf<String?>(null) }
     var awaitedVersion by rememberSaveable { mutableStateOf(0L) }
+    var roundTemplateId by rememberSaveable { mutableStateOf<String?>(null) }
+    var roundTemplateRevision by rememberSaveable { mutableStateOf(0L) }
+    var roundTemplateName by rememberSaveable { mutableStateOf("") }
+    var replacedRoundId by rememberSaveable { mutableStateOf<String?>(null) }
+    var replacedRoundRevision by rememberSaveable { mutableStateOf(0L) }
+    var roundSubmitted by remember(state.round.session?.id, state.round.session?.revision,
+        state.round.loading, state.round.busy, state.round.pending, state.round.error) { mutableStateOf(false) }
     val canInteract = state.editable && !state.templatesLoading && !state.templateBusy
+    val canStartRound = canInteract && state.round.editable && !roundSubmitted
     val source = state.draft.sourceTemplate
     val sourceTemplate = state.templates.firstOrNull { it.id == source?.id }
     val formDirty = formName != originalName || formItems != originalItems || newItem.isNotEmpty()
@@ -135,6 +149,21 @@ fun TemplatesScreen(
         deletingName = template.name
         pendingOperation = null
     }
+    fun requestRound(template: DecisionTemplate) {
+        if (!canStartRound || roundSubmitted) return
+        detailsId = null
+        val activeRound = state.round.session
+        if (activeRound == null) {
+            roundSubmitted = true
+            startRound(template, null, null)
+        } else {
+            roundTemplateId = template.id
+            roundTemplateRevision = template.revision
+            roundTemplateName = template.name
+            replacedRoundId = activeRound.id
+            replacedRoundRevision = activeRound.revision
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f).testTag("templatesList"), contentPadding = PaddingValues(20.dp),
@@ -154,6 +183,22 @@ fun TemplatesScreen(
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(if (state.templateBusy) "正在保存模板操作…" else "正在读取模板…",
                     style = MaterialTheme.typography.bodySmall)
+            }
+            state.round.session?.let { round -> item {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("不重复抽签 · ${round.source.name}", style = MaterialTheme.typography.titleMedium)
+                        Text("已抽 ${round.pickedIds.size} / ${round.items.size} · 剩余 ${round.remaining.size} 项",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(onClick = openRound, enabled = !state.round.loading && !state.round.busy,
+                            modifier = Modifier.fillMaxWidth().testTag("roundResume")) { Text("继续不重复抽签") }
+                    }
+                }
+            } }
+            if (state.round.error != null && state.round.session == null) item {
+                Text("抽签轮次暂时不可用，请先重新读取。", color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = openRound, enabled = !state.round.loading && !state.round.busy,
+                    modifier = Modifier.testTag("roundOpenRecovery")) { Text("查看并重试抽签轮次") }
             }
             state.templateError?.let { message -> item {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
@@ -194,7 +239,8 @@ fun TemplatesScreen(
             items(state.templates, key = { it.id }) { template ->
                 Card(Modifier.fillMaxWidth().testTag("templateCard_${template.id}")) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Column(Modifier.fillMaxWidth().clickable { detailsId = template.id }
+                        Column(Modifier.fillMaxWidth().clickable(onClickLabel = "查看模板“${template.name}”详情",
+                            role = Role.Button) { detailsId = template.id }
                             .testTag("templateDetails_${template.id}")) {
                             Text(template.name, style = MaterialTheme.typography.titleLarge)
                             Text("${template.items.size} 个选项 · v${template.revision}", style = MaterialTheme.typography.labelMedium,
@@ -284,11 +330,42 @@ fun TemplatesScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (template == null) Text("模板已不可用，请刷新列表。") else {
                     Text("v${template.revision} · ${template.items.size} 个选项")
+                    Button(onClick = { requestRound(template) }, enabled = canStartRound && template.items.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth().testTag("templateStartRound_${template.id}")
+                            .semantics { contentDescription = "使用模板“${template.name}”开始不重复抽签" }) {
+                        Text("开始不重复抽签")
+                    }
+                    Text("按本版选项开轮，每项在同一轮只会抽中一次。", style = MaterialTheme.typography.bodySmall)
                     template.items.forEachIndexed { index, item -> Text("${index + 1}. ${item.label}") }
                 }
             } },
             confirmButton = { TextButton(onClick = { template?.let { confirmApply(it) } }, enabled = canInteract && template != null) { Text("套用这个模板") } },
             dismissButton = { TextButton(onClick = { detailsId = null }, enabled = !state.templateBusy) { Text("关闭") } })
+    }
+    roundTemplateId?.let { id ->
+        val template = state.templates.firstOrNull { it.id == id && it.revision == roundTemplateRevision }
+        val roundUnchanged = state.round.session?.id == replacedRoundId &&
+            state.round.session?.revision == replacedRoundRevision
+        AlertDialog(onDismissRequest = { if (!roundSubmitted) roundTemplateId = null },
+            modifier = Modifier.testTag("roundReplaceConfirm"),
+            title = { Text("替换当前抽签轮次？") },
+            text = { Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("将用“$roundTemplateName” v$roundTemplateRevision 的选项开始新一轮。当前轮次的进度会被替换，已保存的历史记录会保留。")
+                state.round.session?.let { Text("当前：${it.source.name} · 已抽 ${it.pickedIds.size} / ${it.items.size}") }
+                if (template == null) Text("模板已变化或不可用，请取消后重新选择。", color = MaterialTheme.colorScheme.error)
+                if (!roundUnchanged) Text("当前轮次发生变化，请取消后重新确认。", color = MaterialTheme.colorScheme.error)
+            } },
+            confirmButton = { TextButton(onClick = {
+                if (canStartRound && !roundSubmitted && template != null && roundUnchanged) {
+                    roundSubmitted = true
+                    roundTemplateId = null
+                    startRound(template, replacedRoundId, replacedRoundRevision)
+                }
+            }, enabled = canStartRound && template != null && roundUnchanged,
+                modifier = Modifier.testTag("roundConfirmReplace")) { Text("替换并开始") } },
+            dismissButton = { TextButton(onClick = { roundTemplateId = null }, enabled = !roundSubmitted,
+                modifier = Modifier.testTag("roundCancelReplace")) { Text("保留当前轮次") } })
     }
     applyingId?.let { id ->
         TemplateOperationDialog("套用“$applyingName”？", "将替换当前已保存转盘草稿，原模板和历史记录不会改变。", state,

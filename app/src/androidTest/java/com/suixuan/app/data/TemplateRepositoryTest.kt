@@ -229,7 +229,7 @@ class TemplateRepositoryTest {
 
         val withSource = old.copy(request = old.request.copy(sourceTemplate = TemplateRef("source-one", 4, "原名称")))
         val encoded = SnapshotCodec.encode(withSource)
-        assertTrue(encoded.contains("\"snapshotVersion\":2"))
+        assertTrue(encoded.contains("\"snapshotVersion\":3"))
         assertEquals(withSource, SnapshotCodec.decode(encoded))
     }
 
@@ -259,7 +259,7 @@ class TemplateRepositoryTest {
             assertNull(oldHistory.result.request.sourceTemplate)
             assertEquals(if (version == 1) ToolConfiguration() else ToolConfiguration(4, 2, true, choices("旧答案")),
                 migrated.observeToolConfiguration().first())
-            assertEquals(4, opened.openHelper.readableDatabase.version)
+            assertEquals(5, opened.openHelper.readableDatabase.version)
 
             val created = migrated.createTemplate("迁移后可创建", 9)
             assertEquals(10L, created.draft.revision)

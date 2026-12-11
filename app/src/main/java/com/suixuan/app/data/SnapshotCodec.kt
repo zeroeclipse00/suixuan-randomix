@@ -4,6 +4,7 @@ import com.suixuan.app.domain.ChoiceItem
 import com.suixuan.app.domain.DrawRequest
 import com.suixuan.app.domain.DrawResult
 import com.suixuan.app.domain.InputValidator
+import com.suixuan.app.domain.RoundDrawRef
 import com.suixuan.app.domain.TemplateRef
 import com.suixuan.app.domain.ToolType
 import java.util.Collections
@@ -12,7 +13,7 @@ import org.json.JSONObject
 
 /** A versioned value snapshot; no future lookup of a mutable template is needed. */
 internal object SnapshotCodec {
-    private const val VERSION = 2
+    private const val VERSION = 3
 
     fun encodeItems(items: List<ChoiceItem>): String = itemsArray(items).toString()
 
@@ -33,6 +34,12 @@ internal object SnapshotCodec {
                     put("name", source.name)
                 }
             } ?: JSONObject.NULL)
+            put("round", result.request.round?.let { round ->
+                JSONObject().apply {
+                    put("id", round.id)
+                    put("drawNumber", round.drawNumber)
+                }
+            } ?: JSONObject.NULL)
         })
         put("selectedItemId", result.selectedItemId ?: JSONObject.NULL)
         put("selectedIndex", result.selectedIndex ?: JSONObject.NULL)
@@ -44,6 +51,10 @@ internal object SnapshotCodec {
     fun validate(result: DrawResult) {
         require(result.request.id.isNotBlank()) { "抽取编号不能为空" }
         require(result.displayText.isNotBlank()) { "抽取结果不能为空" }
+        result.request.round?.let { round ->
+            require(round.id.isNotBlank() && round.drawNumber in 1..InputValidator.MAX_WHEEL_ITEMS) { "轮次来源不合法" }
+            require(result.request.tool == ToolType.WHEEL && result.request.sourceTemplate != null) { "轮次结果必须来自模板转盘" }
+        }
         result.request.sourceTemplate?.let { source ->
             require(source.id.isNotBlank() && source.revision > 0) { "模板来源不合法" }
             require(InputValidator.templateName(source.name) == source.name) { "模板来源名称不合法" }
@@ -100,6 +111,11 @@ internal object SnapshotCodec {
                 sourceTemplate = if (version >= 2 && request.has("sourceTemplate") && !request.isNull("sourceTemplate")) {
                     request.getJSONObject("sourceTemplate").let { source ->
                         TemplateRef(source.getString("id"), source.getLong("revision"), source.getString("name"))
+                    }
+                } else null,
+                round = if (version >= 3 && request.has("round") && !request.isNull("round")) {
+                    request.getJSONObject("round").let { round ->
+                        RoundDrawRef(round.getString("id"), round.getInt("drawNumber"))
                     }
                 } else null,
             ),

@@ -232,7 +232,7 @@ class HistoryPagingRepositoryTest {
             upgraded = opened
             val migrated = SuixuanRepository(opened)
             assertEquals(HistoryOverview(5, 50), migrated.observeHistoryOverview().first())
-            assertEquals(4, opened.openHelper.readableDatabase.version)
+            assertEquals(5, opened.openHelper.readableDatabase.version)
             assertEquals(source, migrated.observeDraft().first().sourceTemplate)
             assertEquals(7L, migrated.observeDraft().first().revision)
             assertEquals(ToolConfiguration(4, 3, true, listOf(ChoiceItem("old-answer", "旧答案"))),
