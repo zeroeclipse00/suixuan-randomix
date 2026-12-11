@@ -4,7 +4,7 @@
 
 基于 AppForge `RandomixDecisionMaker` 选题设计的离线随机决策工具箱，包含转盘、硬币、骰子、灵感球、字母抽取、情境模板、历史记录和本地偏好设置。
 
-**当前为 0.4.0 开发基线：五工具、模板与完整设置之上，已完成每页 30 条的历史 SQL 分页、数据库筛选、失败重试及有界启动恢复。本轮 69 项 JVM 和 6 项记录脚本测试已通过，真实 0.3→0.4 升级样本的原数据保留与工具列回填已验证；API 35 与 API 26 各 60 项设备测试全部通过，lint 零错误。同一宿主的干净检出也已重新构建通过；组员环境、未覆盖的矩阵与最终课程交付继续推进，不代表完整实验已验收。**
+**当前版本为 0.5.0。** 转盘在动画结束后揭示文字结果，骰子数量选项可在窄屏上换行。字母与转盘的切换按钮提供明确的可访问名称。历史 SQL 分页、模板与完整设置延续 0.4.0，交付验证与复现步骤见[版本验证](docs/testing/release-validation.md)。
 
 字母入口位于转盘首页右上角的 **A—Z**，同一位置可切回转盘。模板和设置从顶栏图标进入；转盘也提供模板入口。输入尚未保存时，切页或退出会先提示确认。
 
@@ -21,12 +21,13 @@
 | [UI 与交互](docs/ui-design.md) | 页面、导航、视觉和异常状态 |
 | [实施阶段](docs/implementation.md) | 按依赖组织工作，不设时间任务表 |
 | [开发环境搭建](docs/development-environment.md) | 组员从干净克隆配置 JDK/SDK、构建、测试与设备排查 |
-| [功能与框架交接](docs/handoff.md) | 0.4.0 分页、恢复与迁移边界、共享接口及接手步骤 |
+| [功能与框架交接](docs/handoff.md) | 当前版本、共享接口、迁移和接手步骤 |
 | [框架验证结果](docs/testing/framework-results.md) | 已验证框架基线与限制；新增功能回归结果另据实际记录更新 |
 | [五工具验证结果](docs/testing/tools-results.md) | 0.2.0 测试、迁移、小屏交互、实际问题与限制 |
 | [模板与设置验证](docs/testing/templates-settings-results.md) | 0.3.0 模板/设置、100 项测试、升级与实际问题 |
 | [历史分页验证](docs/testing/pagination-validation.md) | 0.4.0 SQL 分页、启动恢复、升级和实际矩阵结果 |
 | [干净检出复现](docs/testing/reproduction-check.md) | 固定提交、缓存复用边界、重新构建与测试结果 |
+| [0.5.0 版本验证](docs/testing/release-validation.md) | 小屏与语义改进、覆盖安装及交付核对 |
 | [验收状态](docs/testing/acceptance-status.md) | 已覆盖条件、证据与剩余验收范围 |
 | [测试与验收](docs/testing/acceptance.md) | 需求对应测试、关键场景与通过条件 |
 | [公开过程记录](docs/process/README.md) | 已完成工作、Token 口径与隐私边界 |

@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.suixuan.app.ui.AppState
 import kotlin.math.sin
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DiceScreen(
     state: AppState,
@@ -46,13 +49,14 @@ fun DiceScreen(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("下次使用的骰子数量", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 (1..3).forEach { count ->
                     FilterChip(
                         selected = state.toolConfig.diceCount == count,
                         onClick = { changeCount(count) },
                         enabled = state.editable,
-                        label = { Text("$count 个") },
+                        label = { Text("$count 个", maxLines = 1) },
                         modifier = Modifier.testTag("diceCount$count"),
                     )
                 }

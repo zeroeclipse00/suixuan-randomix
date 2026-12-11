@@ -37,7 +37,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -61,6 +65,7 @@ fun SuixuanApp(model: AppViewModel) {
     var pendingExit by rememberSaveable { mutableStateOf(false) }
     var lastTool by rememberSaveable { mutableStateOf(Destination.WHEEL.name) }
     val activity = LocalActivity.current
+    val largeText = LocalDensity.current.fontScale > 1.3f
     LaunchedEffect(state.destination) {
         if (state.destination.tool != null) lastTool = state.destination.name
     }
@@ -92,15 +97,19 @@ fun SuixuanApp(model: AppViewModel) {
                 }
             }, title = {
                 Column {
-                    Text("随选", style = MaterialTheme.typography.headlineSmall)
-                    Text("${state.destination.label} · 离线", style = MaterialTheme.typography.labelSmall,
+                    Text("随选", style = MaterialTheme.typography.headlineSmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!largeText) Text("${state.destination.label} · 离线", style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }, actions = {
                 if (state.destination == Destination.WHEEL || state.destination == Destination.LETTER) {
                     val showLetter = state.destination == Destination.WHEEL
                     TextButton(onClick = { navigate(if (showLetter) Destination.LETTER else Destination.WHEEL) },
-                        modifier = Modifier.testTag(if (showLetter) "modeLetter" else "modeWheel")) {
+                        modifier = Modifier.testTag(if (showLetter) "modeLetter" else "modeWheel").semantics {
+                            contentDescription = if (showLetter) "切换到字母抽取" else "切换到转盘"
+                        }) {
                         Text(if (showLetter) "A—Z" else "转盘")
                     }
                 }

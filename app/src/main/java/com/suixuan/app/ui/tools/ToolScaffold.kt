@@ -109,24 +109,30 @@ internal fun AppState.canRevealToolResult(): Boolean =
     !loading && !animating && !busy && !pendingSave && result != null
 
 @Composable
-internal fun ToolResultPanel(state: AppState, emptyText: String, resultText: String? = null) {
+internal fun ToolResultPanel(
+    state: AppState,
+    emptyText: String,
+    resultText: String? = null,
+    resultTag: String = "toolResult",
+    resultLabel: String = "这次的结果",
+    animatingLabel: String = "正在揭示结果",
+) {
     val canReveal = state.canRevealToolResult()
     val resultLocation = remember { BringIntoViewRequester() }
     LaunchedEffect(canReveal, state.result?.request?.id) {
         if (canReveal) resultLocation.bringIntoView()
     }
     Card(
-        modifier = Modifier.fillMaxWidth().bringIntoViewRequester(resultLocation)
-            .semantics { liveRegion = LiveRegionMode.Polite },
+        modifier = Modifier.fillMaxWidth().bringIntoViewRequester(resultLocation),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 when {
-                    state.animating -> "正在揭示结果"
+                    state.animating -> animatingLabel
                     state.busy -> "正在确认保存"
                     state.pendingSave -> "保存状态待确认"
-                    else -> "这次的结果"
+                    else -> resultLabel
                 },
                 style = MaterialTheme.typography.labelLarge,
             )
@@ -139,7 +145,7 @@ internal fun ToolResultPanel(state: AppState, emptyText: String, resultText: Str
                 },
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.testTag("toolResult"),
+                modifier = Modifier.testTag(resultTag).semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
     }

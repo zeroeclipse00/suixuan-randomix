@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
@@ -60,9 +61,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -71,6 +70,8 @@ import com.suixuan.app.domain.ChoiceItem
 import com.suixuan.app.domain.InputValidator
 import com.suixuan.app.domain.WheelGeometry
 import com.suixuan.app.ui.AppState
+import com.suixuan.app.ui.tools.ToolResultPanel
+import com.suixuan.app.ui.tools.canRevealToolResult
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -104,6 +105,16 @@ fun WheelScreen(
     LaunchedEffect(dirty) { onDirtyChanged(dirty) }
     DisposableEffect(Unit) { onDispose { onDirtyChanged(false) } }
     val rotation = remember { Animatable(0f) }
+    val listState = rememberLazyListState()
+    val canReveal = state.canRevealToolResult()
+    LaunchedEffect(canReveal, state.result?.request?.id) {
+        if (canReveal) {
+            // Unlike a regular scroll column, a lazy result may not be composed yet.
+            val resultIndex = if (!state.loading && state.draft.items.isEmpty()) 3 else 2
+            if (state.reduceMotion) listState.scrollToItem(resultIndex)
+            else listState.animateScrollToItem(resultIndex)
+        }
+    }
     val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
     // Leave the result card visible above the fixed action on short displays.
     val wheelSize = (windowHeight * if (windowHeight < 700.dp) 0.21f else 0.27f).coerceIn(130.dp, 240.dp)
@@ -155,6 +166,7 @@ fun WheelScreen(
     Column(Modifier.fillMaxSize().imePadding()) {
     LazyColumn(
         modifier = Modifier.weight(1f).testTag("wheelList"),
+        state = listState,
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -177,16 +189,8 @@ fun WheelScreen(
             }
         }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(if (state.animating) "选择中…" else if (state.busy) "正在确认保存…" else "这次的选择",
-                        style = MaterialTheme.typography.labelLarge)
-                    Text(if (state.busy) "稍等片刻" else state.result?.displayText ?: "等你转动",
-                        style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.testTag("drawResult"))
-                }
-            }
+            ToolResultPanel(state, "等你转动", resultTag = "drawResult",
+                resultLabel = "这次的选择", animatingLabel = "选择中…")
         }
         state.error?.let { message -> item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
